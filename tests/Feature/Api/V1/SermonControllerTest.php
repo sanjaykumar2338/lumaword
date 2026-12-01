@@ -172,6 +172,18 @@ class SermonControllerTest extends TestCase
         $this->assertDatabaseCount('sermons', 0);
     }
 
+    public function test_sermon_creation_rejects_invalid_transcription_language(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/api/v1/sermons', [
+            'source_type' => 'transcript',
+            'transcript' => str_repeat('The sermon calls us to faithful practice. ', 8),
+            'transcript_language' => 'English',
+        ])->assertUnprocessable()->assertJsonValidationErrors('transcript_language');
+        $this->assertDatabaseCount('sermons', 0);
+    }
+
     public function test_user_cannot_view_another_users_sermon(): void
     {
         $owner = User::factory()->create();

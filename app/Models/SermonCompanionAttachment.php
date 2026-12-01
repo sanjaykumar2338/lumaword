@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class SermonCompanionAttachment extends Model
 {
-    protected $fillable = ['kind', 'path', 'original_name', 'mime_type', 'size_bytes', 'status', 'extracted_text', 'is_unclear', 'processing_error', 'processed_at'];
+    protected $fillable = ['kind', 'path', 'original_name', 'mime_type', 'size_bytes', 'language', 'status', 'extracted_text', 'is_unclear', 'processing_error', 'processed_at'];
 
     protected $hidden = ['path'];
 

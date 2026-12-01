@@ -86,7 +86,7 @@ class OpenAiSermonCompanionGenerator
     {
         return match ($operation) {
             'recap' => ['main_idea' => ['required', 'string'], 'summary' => ['required', 'string'], 'supporting_points' => ['required', 'array'], 'supporting_points.*' => ['string'], 'key_takeaways' => ['required', 'array'], 'key_takeaways.*' => ['string'], 'applications' => ['required', 'array'], 'applications.*' => ['string'], 'reflection_questions' => ['required', 'array'], 'reflection_questions.*' => ['string']],
-            'devotional' => ['days' => ['required', 'array'], 'days.*.title' => ['required', 'string'], 'days.*.theme' => ['required', 'string'], 'days.*.reflection' => ['required', 'string'], 'days.*.reflection_question' => ['required', 'string'], 'days.*.practical_application' => ['required', 'string'], 'days.*.prayer' => ['required', 'string']],
+            'devotional' => ['days' => ['required', 'array'], 'days.*.title' => ['required', 'string', 'not_regex:/^\s*$/u'], 'days.*.theme' => ['required', 'string', 'not_regex:/^\s*$/u'], 'days.*.reflection' => ['required', 'string', 'not_regex:/^\s*$/u'], 'days.*.reflection_question' => ['required', 'string', 'not_regex:/^\s*$/u'], 'days.*.practical_application' => ['required', 'string', 'not_regex:/^\s*$/u'], 'days.*.prayer' => ['required', 'string', 'not_regex:/^\s*$/u']],
             'memory_cards' => ['cards' => ['required', 'array'], 'cards.*.reference' => ['required', 'string'], 'cards.*.blank_words' => ['required', 'array'], 'cards.*.blank_words.*' => ['string']],
             default => [],
         };

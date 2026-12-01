@@ -51,6 +51,18 @@ class SermonCompanionControllerTest extends TestCase
         Storage::disk('local')->assertExists($attachment->path);
     }
 
+    public function test_attachment_language_must_be_two_lowercase_letters_when_supplied(): void
+    {
+        Queue::fake();
+        Storage::fake('local');
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Audio note', 'status' => 'draft']);
+
+        $this->actingAs($user)->post("/api/v1/sermon-companions/{$companion->id}/attachments", ['kind' => 'image', 'language' => 'English', 'file' => UploadedFile::fake()->create('notes.png', 10, 'image/png')], ['Accept' => 'application/json'])
+            ->assertUnprocessable()->assertJsonValidationErrors('language');
+        $this->assertDatabaseCount('sermon_companion_attachments', 0);
+    }
+
     public function test_devotional_completion_updates_resume_progress_and_midweek_check_in(): void
     {
         $user = User::factory()->create();
@@ -64,5 +76,18 @@ class SermonCompanionControllerTest extends TestCase
         $this->assertSame([1], $progress->completed_days);
         $this->assertSame(20, $progress->completion_percentage);
         $this->assertNotNull($progress->midweek_check_in);
+    }
+
+    public function test_other_user_cannot_view_or_complete_devotional_days(): void
+    {
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $companion = $owner->sermonCompanions()->create(['title' => 'Private plan', 'status' => 'completed']);
+        $plan = $companion->devotionalPlans()->create(['user_id' => $owner->id, 'days_count' => 5, 'status' => 'completed']);
+        $day = $plan->days()->create(['day_number' => 1, 'title' => 'Day one', 'theme' => 'Faith', 'scripture_reference' => 'John 3:16', 'translation' => 'WEB', 'scripture_text' => 'For God so loved the world.', 'reflection' => 'Reflect', 'reflection_question' => 'Question?', 'practical_application' => 'Act', 'prayer' => 'Pray']);
+
+        $this->actingAs($other)->getJson("/api/v1/sermon-companion-plans/{$plan->id}/days")->assertForbidden();
+        $this->actingAs($other)->postJson("/api/v1/sermon-companion-days/{$day->id}/complete")->assertForbidden();
+        $this->assertNull($day->refresh()->completed_at);
     }
 }

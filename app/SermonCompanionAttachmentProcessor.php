@@ -7,6 +7,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
+use UnexpectedValueException;
 
 class SermonCompanionAttachmentProcessor
 {
@@ -42,13 +43,17 @@ class SermonCompanionAttachmentProcessor
             throw new RuntimeException('The private audio file could not be opened.');
         }
         try {
-            $response = $this->client()->attach('file', $stream, $attachment->original_name, ['Content-Type' => $attachment->mime_type])->post('/audio/transcriptions', ['model' => config('services.openai.transcription_model'), 'response_format' => 'json'])->throw();
+            $payload = ['model' => config('services.openai.transcription_model'), 'response_format' => 'json'];
+            if ($attachment->language !== null) {
+                $payload['language'] = $attachment->language;
+            }
+            $response = $this->client()->attach('file', $stream, $attachment->original_name, ['Content-Type' => $attachment->mime_type])->post('/audio/transcriptions', $payload)->throw();
         } finally {
             fclose($stream);
         }
         $text = $response->json('text');
-        if (! is_string($text) || trim($text) === '') {
-            throw new RuntimeException('OpenAI did not return a transcript.');
+        if (! is_string($text) || preg_match('/[\pL\pN]/u', $text) !== 1) {
+            throw new UnexpectedValueException('No audible speech was transcribed. Please review the recording and try a clearer sample.');
         }
 
         return ['extracted_text' => trim($text), 'is_unclear' => false, 'language' => is_string($response->json('language')) ? $response->json('language') : null];

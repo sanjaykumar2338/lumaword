@@ -58,13 +58,14 @@ class GenerateSermonCompanionRecap implements ShouldBeUnique, ShouldQueue
                     $blanked = $source['text'];
                     $answers = [];
                     foreach (array_slice(array_filter($card['blank_words'] ?? [], 'is_string'), 0, 8) as $word) {
-                        $updated = preg_replace('/'.preg_quote($word, '/').'/u', '____', $blanked, 1, $count);
+                        $updated = preg_replace('/(?<![\pL\pN])'.preg_quote($word, '/').'(?![\pL\pN])/u', '____', $blanked, 1, $count);
                         if (is_string($updated) && $count === 1) {
                             $blanked = $updated;
                             $answers[] = $word;
                         }
                     }
                     if ($answers !== []) {
+                        $answers = $this->answersInBlankOrder($source['text'], $blanked);
                         $companion->memoryCards()->updateOrCreate(['reference' => $source['reference'], 'translation' => $source['translation']], ['verse_text' => $source['text'], 'fill_in_blank' => ['text' => $blanked], 'correct_answers' => $answers]);
                     }
                 }
@@ -74,6 +75,26 @@ class GenerateSermonCompanionRecap implements ShouldBeUnique, ShouldQueue
             $companion->update(['status' => 'failed', 'processing_error' => 'Recap generation failed. Please retry.']);
             throw $exception;
         }
+    }
+
+    /** @return array<int, string> */
+    private function answersInBlankOrder(string $verse, string $blanked): array
+    {
+        $parts = explode('____', $blanked);
+        $cursor = 0;
+        $answers = [];
+        foreach ($parts as $index => $part) {
+            $position = mb_strpos($verse, $part, $cursor);
+            if ($position === false) {
+                throw new \RuntimeException('The memory card blanks do not match verified Scripture.');
+            }
+            if ($index > 0) {
+                $answers[] = mb_substr($verse, $cursor, $position - $cursor);
+            }
+            $cursor = $position + mb_strlen($part);
+        }
+
+        return $answers;
     }
 
     public function failed(?Throwable $exception): void

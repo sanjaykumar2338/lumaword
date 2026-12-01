@@ -49,7 +49,7 @@ class StoreSermonRequest extends FormRequest
                 'nullable',
                 File::types(config('sermons.upload_extensions'))->max(config('sermons.limits.maximum_upload_kilobytes')),
             ],
-            'transcript_language' => ['nullable', 'string', 'max:12'],
+            'transcript_language' => ['nullable', 'regex:/^[a-z]{2}$/'],
             'auto_process' => ['sometimes', 'boolean'],
         ];
     }

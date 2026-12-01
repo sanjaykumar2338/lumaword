@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use Throwable;
+use UnexpectedValueException;
 
 class ProcessSermon implements ShouldBeUnique, ShouldQueue
 {
@@ -56,7 +57,19 @@ class ProcessSermon implements ShouldBeUnique, ShouldQueue
                 $sermon->increment('processing_attempts');
 
                 if (blank($sermon->transcript)) {
-                    $this->transcribe($sermon, $transcriber);
+                    try {
+                        $this->transcribe($sermon, $transcriber);
+                    } catch (UnexpectedValueException $exception) {
+                        $sermon->update(['processing_status' => SermonProcessingStatus::Failed, 'processing_error' => 'No speech was detected. Review the recording, then upload a clearer sample or paste a corrected transcript.']);
+                        if ($this->usageReservationId !== null) {
+                            $reservation = AiUsageReservation::query()->find($this->usageReservationId);
+                            if ($reservation !== null) {
+                                $usage->release($reservation);
+                            }
+                        }
+
+                        return;
+                    }
                     $sermon->refresh();
                 }
 

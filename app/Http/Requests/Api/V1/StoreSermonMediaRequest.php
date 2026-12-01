@@ -27,6 +27,7 @@ class StoreSermonMediaRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'transcript_language' => ['nullable', 'regex:/^[a-z]{2}$/'],
             'media' => [
                 'required',
                 File::types(config('sermons.upload_extensions'))->max(config('sermons.limits.maximum_upload_kilobytes')),

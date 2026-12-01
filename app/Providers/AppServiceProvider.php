@@ -9,6 +9,7 @@ use App\Contracts\NativeNotificationGateway;
 use App\Contracts\SermonAnalyzer;
 use App\Contracts\SermonQuestionAnswerer;
 use App\Contracts\WebPushGateway;
+use App\Models\Sermon;
 use App\Models\User;
 use App\Services\FirebaseNotificationGateway;
 use App\Services\MinishlinkWebPushGateway;
@@ -83,9 +84,38 @@ class AppServiceProvider extends ServiceProvider
             (int) config('sermons.qa.daily_questions_per_user'),
         )->by((string) ($request->user()?->id ?? $request->ip())));
 
-        RateLimiter::for('devotional-generation', fn (Request $request): Limit => Limit::perDay(
-            (int) config('devotionals.daily_generation_per_user'),
-        )->by((string) ($request->user()?->id ?? $request->ip())));
+        RateLimiter::for('devotional-generation', function (Request $request) {
+            $sermon = $request->route('sermon');
+            $sermonId = $sermon instanceof Sermon ? $sermon->id : (is_numeric($sermon) ? (int) $sermon : null);
+            if ($request->routeIs('api.v1.sermons.devotional.store') && $sermonId !== null && $request->user()?->devotionals()->where('sermon_id', $sermonId)->exists()) {
+                return Limit::none();
+            }
+
+            return Limit::perDay((int) config('devotionals.daily_generation_per_user'))
+                ->by((string) ($request->user()?->id ?? $request->ip()))
+                ->response(function (Request $request, array $headers): JsonResponse {
+                    $retryAfter = max(1, (int) ($headers['Retry-After'] ?? 1));
+
+                    return response()->json([
+                        'message' => 'Your daily devotional generation limit has been reached. Please retry after it resets.',
+                        'retry_after' => $retryAfter,
+                    ], 429, $headers);
+                });
+        });
+
+        RateLimiter::for('sermon-devotional', fn (Request $request): Limit => Limit::perMinute(10)
+            ->by((string) ($request->user()?->id ?? $request->ip()))
+            ->response(function (Request $request, array $headers): JsonResponse {
+                $retryAfter = max(1, (int) ($headers['Retry-After'] ?? 1));
+
+                return response()->json([
+                    'message' => 'Too many sermon devotional requests. Please retry when the request limit resets.',
+                    'retry_after' => $retryAfter,
+                ], 429, $headers);
+            }));
+
+        RateLimiter::for('memory-practice', fn (Request $request): Limit => Limit::perMinute(30)
+            ->by((string) ($request->user()?->id ?? $request->ip())));
 
         RateLimiter::for('bible-study-generation', fn (Request $request): Limit => Limit::perDay(
             (int) config('bible_studies.daily_generation_per_user'),

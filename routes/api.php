@@ -117,7 +117,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::apiResource('devotionals', DevotionalController::class)->only(['index', 'store', 'show'])
             ->middlewareFor('store', 'throttle:devotional-generation');
         Route::post('/sermons/{sermon}/devotional', [DevotionalController::class, 'fromSermon'])
-            ->middleware('throttle:devotional-generation')
+            ->middleware(['throttle:sermon-devotional', 'throttle:devotional-generation'])
             ->name('sermons.devotional.store');
 
         Route::get('/daily-activity', DailyActivityController::class)->name('daily-activity.show');
@@ -161,7 +161,8 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::post('/sermon-companions/{sermon_companion}/journal', [SermonCompanionJournalController::class, 'store']);
         Route::delete('/sermon-companion-journal/{entry}', [SermonCompanionJournalController::class, 'destroy']);
         Route::get('/sermon-companions/{sermon_companion}/memory-cards', [SermonCompanionMemoryController::class, 'index']);
-        Route::post('/sermon-companion-memory-cards/{memory_card}/practice', [SermonCompanionMemoryController::class, 'practice']);
+        Route::post('/sermon-companion-memory-cards/{memory_card}/practice', [SermonCompanionMemoryController::class, 'practice'])->middleware('throttle:memory-practice');
+        Route::post('/sermon-companion-memory-cards/{memory_card}/answers', [SermonCompanionMemoryController::class, 'practice'])->middleware('throttle:memory-practice');
         Route::post('/sermons/{sermon}/transcript', SermonTranscriptController::class)
             ->middleware('throttle:sermon-submission')
             ->name('sermons.transcript.store');

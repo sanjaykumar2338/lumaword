@@ -41,7 +41,7 @@ class SermonMediaController extends Controller
                 $sermon->update([
                     'transcript' => null,
                     'transcript_source' => TranscriptSource::None,
-                    'transcript_language' => null,
+                    'transcript_language' => $request->validated('transcript_language'),
                     'provider_caption_id' => null,
                     'provider_retrieved_at' => null,
                     'media_path' => $newPath,

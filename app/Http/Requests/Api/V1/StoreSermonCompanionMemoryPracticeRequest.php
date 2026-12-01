@@ -24,6 +24,9 @@ class StoreSermonCompanionMemoryPracticeRequest extends FormRequest
      */
     public function rules(): array
     {
-        return ['completed' => ['required', 'boolean']];
+        return [
+            'answers' => ['required', 'array', 'list', 'min:1', 'max:8', 'size:'.count((array) $this->route('memory_card')->correct_answers)],
+            'answers.*' => ['required', 'string', 'max:100'],
+        ];
     }
 }

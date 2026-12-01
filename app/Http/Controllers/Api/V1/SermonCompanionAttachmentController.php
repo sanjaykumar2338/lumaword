@@ -14,7 +14,7 @@ class SermonCompanionAttachmentController extends Controller
     {
         $file = $request->file('file');
         $path = $file->store("sermon-companions/{$request->user()->id}/{$sermonCompanion->id}", 'local');
-        $attachment = $sermonCompanion->attachments()->create(['kind' => $request->validated('kind'), 'path' => $path, 'original_name' => $file->getClientOriginalName(), 'mime_type' => $file->getMimeType() ?: 'application/octet-stream', 'size_bytes' => $file->getSize(), 'status' => 'queued']);
+        $attachment = $sermonCompanion->attachments()->create(['kind' => $request->validated('kind'), 'path' => $path, 'original_name' => $file->getClientOriginalName(), 'mime_type' => $file->getMimeType() ?: 'application/octet-stream', 'size_bytes' => $file->getSize(), 'language' => $request->validated('language'), 'status' => 'queued']);
         $sermonCompanion->update(['status' => 'extracting_notes']);
         ProcessSermonCompanionAttachment::dispatch($attachment->id);
 

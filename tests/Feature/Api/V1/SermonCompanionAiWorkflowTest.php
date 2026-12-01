@@ -24,11 +24,12 @@ class SermonCompanionAiWorkflowTest extends TestCase
         $this->actingAs($user)->postJson("/api/v1/sermon-companions/{$companion->id}/recap", [], ['Idempotency-Key' => 'recap-1'])->assertStatus(202)->assertJsonPath('data.status', 'generating_recap');
         $reservation = AiUsageReservation::query()->sole();
         Queue::assertPushed(GenerateSermonCompanionRecap::class);
-        Http::fakeSequence()->push($this->openAiResponse(['main_idea' => 'Grace is received and lived out.', 'summary' => 'A concise recap.', 'supporting_points' => ['Grace changes our response.'], 'key_takeaways' => ['Receive grace.'], 'applications' => ['Practice grace.'], 'reflection_questions' => ['Where can I show grace?']]))->push($this->openAiResponse(['cards' => [['reference' => 'John 3:16', 'blank_words' => ['For']]]]));
+        Http::fakeSequence()->push($this->openAiResponse(['main_idea' => 'Grace is received and lived out.', 'summary' => 'A concise recap.', 'supporting_points' => ['Grace changes our response.'], 'key_takeaways' => ['Receive grace.'], 'applications' => ['Practice grace.'], 'reflection_questions' => ['Where can I show grace?']]))->push($this->openAiResponse(['cards' => [['reference' => 'John 3:16', 'blank_words' => ['God', 'For']]]]));
         (new GenerateSermonCompanionRecap($companion->id, $reservation->id))->handle(app('App\Services\OpenAiSermonCompanionGenerator'), app('App\Services\SermonCompanionScriptureService'), app('App\Services\AiUsageService'));
         $this->assertSame('completed', $companion->refresh()->status);
         $this->assertSame('Grace is received and lived out.', $companion->recap['main_idea']);
         $this->assertDatabaseHas('sermon_companion_memory_cards', ['sermon_companion_id' => $companion->id, 'reference' => 'John 3:16']);
+        $this->assertSame(['For', 'God'], $companion->memoryCards()->sole()->correct_answers);
         $this->assertSame('completed', $reservation->refresh()->status);
     }
 
@@ -45,7 +46,18 @@ class SermonCompanionAiWorkflowTest extends TestCase
         $expectedText = app('App\Services\SermonCompanionScriptureService')->forCompanion($companion)[0]['text'];
         $this->assertSame('completed', $plan->refresh()->status);
         $this->assertCount(5, $plan->days);
-        $this->assertSame($expectedText, $plan->days->first()->scripture_text);
+        foreach ($plan->days as $index => $day) {
+            $this->assertSame($index + 1, $day->day_number);
+            $this->assertSame('John 3:16', $day->scripture_reference);
+            $this->assertSame($expectedText, $day->scripture_text);
+            $this->assertNotEmpty($day->reflection);
+            $this->assertNotEmpty($day->reflection_question);
+            $this->assertNotEmpty($day->practical_application);
+            $this->assertNotEmpty($day->prayer);
+            $this->actingAs($user)->postJson("/api/v1/sermon-companion-days/{$day->id}/complete")->assertOk();
+        }
+        $this->assertSame(range(1, 5), $plan->progress->refresh()->completed_days);
+        $this->assertSame(100, $plan->progress->completion_percentage);
         $this->assertSame('completed', $reservation->refresh()->status);
     }
 
@@ -60,6 +72,19 @@ class SermonCompanionAiWorkflowTest extends TestCase
         Http::fake(['https://api.openai.com/v1/responses' => Http::response($this->openAiResponse(['days' => $days]))]);
         (new GenerateSermonCompanionDevotional($plan->id, $reservation->id))->handle(app('App\Services\OpenAiSermonCompanionGenerator'), app('App\Services\SermonCompanionScriptureService'), app('App\Services\AiUsageService'));
         $this->assertCount(7, $plan->refresh()->days);
+        $expectedText = app('App\Services\SermonCompanionScriptureService')->forCompanion($companion)[0]['text'];
+        foreach ($plan->days as $index => $day) {
+            $this->assertSame($index + 1, $day->day_number);
+            $this->assertSame('John 3:16', $day->scripture_reference);
+            $this->assertSame($expectedText, $day->scripture_text);
+            $this->assertNotEmpty($day->reflection);
+            $this->assertNotEmpty($day->reflection_question);
+            $this->assertNotEmpty($day->practical_application);
+            $this->assertNotEmpty($day->prayer);
+            $this->actingAs($user)->postJson("/api/v1/sermon-companion-days/{$day->id}/complete")->assertOk();
+        }
+        $this->assertSame(range(1, 7), $plan->progress->refresh()->completed_days);
+        $this->assertSame(100, $plan->progress->completion_percentage);
     }
 
     public function test_invalid_scripture_reference_is_rejected_before_ai_is_queued(): void

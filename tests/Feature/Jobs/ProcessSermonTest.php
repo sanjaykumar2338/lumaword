@@ -79,6 +79,21 @@ class ProcessSermonTest extends TestCase
         $this->assertStringNotContainsString('private transcript details', $sermon->processing_error);
     }
 
+    public function test_empty_audio_transcript_stops_processing_without_retrying_or_analyzing(): void
+    {
+        $sermon = Sermon::factory()->create(['source_type' => SermonSourceType::Upload, 'processing_status' => SermonProcessingStatus::Queued, 'transcript' => null]);
+        $transcriber = $this->mock(MediaTranscriber::class);
+        $transcriber->shouldReceive('transcribe')->once()->andThrow(new \UnexpectedValueException('No audible speech was transcribed.'));
+        $analyzer = $this->mock(SermonAnalyzer::class);
+        $analyzer->shouldNotReceive('analyze');
+
+        (new ProcessSermon($sermon->id))->handle($analyzer, $transcriber, app(AiUsageService::class));
+
+        $this->assertSame(SermonProcessingStatus::Failed, $sermon->refresh()->processing_status);
+        $this->assertSame('No speech was detected. Review the recording, then upload a clearer sample or paste a corrected transcript.', $sermon->processing_error);
+        $this->assertNull($sermon->transcript);
+    }
+
     public function test_job_has_bounded_retry_and_backoff_configuration(): void
     {
         $job = new ProcessSermon(123);

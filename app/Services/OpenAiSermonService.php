@@ -92,10 +92,11 @@ class OpenAiSermonService implements MediaTranscriber, SermonAnalyzer
                 ->attach('file', $stream, $sermon->media_original_name ?? basename($sermon->media_path), [
                     'Content-Type' => $sermon->media_mime ?? 'application/octet-stream',
                 ])
-                ->post('/audio/transcriptions', [
+                ->post('/audio/transcriptions', array_filter([
                     'model' => config('services.openai.transcription_model'),
                     'response_format' => 'json',
-                ])
+                    'language' => $sermon->transcript_language,
+                ], fn ($value): bool => $value !== null))
                 ->throw();
         } finally {
             fclose($stream);
@@ -103,15 +104,15 @@ class OpenAiSermonService implements MediaTranscriber, SermonAnalyzer
 
         $text = $response->json('text');
 
-        if (! is_string($text) || trim($text) === '') {
-            throw new RuntimeException('OpenAI did not return a transcript.');
+        if (! is_string($text) || preg_match('/[\pL\pN]/u', $text) !== 1) {
+            throw new \UnexpectedValueException('No audible speech was transcribed. Please review the recording and try a clearer sample.');
         }
 
         $duration = $response->json('duration', $response->json('usage.seconds'));
 
         return [
             'text' => trim($text),
-            'language' => $response->json('language'),
+            'language' => $response->json('language') ?: $sermon->transcript_language,
             'duration_seconds' => is_numeric($duration) ? (int) ceil((float) $duration) : null,
         ];
     }

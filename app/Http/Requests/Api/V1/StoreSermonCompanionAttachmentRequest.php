@@ -25,6 +25,6 @@ class StoreSermonCompanionAttachmentRequest extends FormRequest
      */
     public function rules(): array
     {
-        return ['kind' => ['required', 'in:image,audio'], 'file' => ['required', File::types($this->string('kind')->toString() === 'image' ? ['jpg', 'jpeg', 'png', 'webp'] : ['mp3', 'm4a', 'wav', 'aac'])->max((int) config('sermon_companion.upload.max_kb', 25600))]];
+        return ['kind' => ['required', 'in:image,audio'], 'language' => ['nullable', 'regex:/^[a-z]{2}$/'], 'file' => ['required', File::types($this->string('kind')->toString() === 'image' ? ['jpg', 'jpeg', 'png', 'webp'] : ['mp3', 'm4a', 'wav', 'aac'])->max((int) config('sermon_companion.upload.max_kb', 25600))]];
     }
 }
