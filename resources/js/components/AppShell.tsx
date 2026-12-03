@@ -30,9 +30,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
     return (
         <div className="min-h-screen bg-[#efede4]">
-            <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col bg-ink px-5 py-6 text-white lg:flex">
+            <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col overflow-y-auto bg-ink px-5 py-6 text-white lg:flex">
                 <Brand inverse />
-                <nav className="mt-14 grid gap-2" aria-label="Dashboard navigation">
+                <button type="button" onClick={handleLogout} className="mt-6 rounded-xl border border-white/20 px-4 py-3 text-left text-sm font-semibold text-white transition hover:border-acid hover:text-acid">Sign out</button>
+                <nav className="mt-8 grid gap-2" aria-label="Dashboard navigation">
                     {visibleNavItems.map((item) => (
                         <NavLink
                             key={item.to}
@@ -48,21 +49,23 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <div className="mt-auto border-t border-white/10 pt-5">
                     <p className="truncate text-sm font-medium">{user?.name}</p>
                     <p className="truncate text-xs text-stone-500">{user?.email}</p>
-                    <button type="button" onClick={handleLogout} className="mt-4 text-sm text-stone-400 transition hover:text-acid">Sign out</button>
                 </div>
             </aside>
 
-            <header className="sticky top-0 z-30 flex min-h-16 items-center justify-between border-b border-black/10 bg-paper/95 px-5 py-3 backdrop-blur lg:hidden">
+            <header className="sticky top-0 z-30 flex min-h-16 items-center justify-between gap-2 border-b border-black/10 bg-paper/95 px-3 py-3 backdrop-blur sm:px-5 lg:hidden">
                 <Brand />
-                <button
-                    type="button"
-                    onClick={() => setMenuOpen((open) => !open)}
-                    aria-expanded={menuOpen}
-                    aria-label="Toggle navigation"
-                    className="rounded-full border border-stone-300 px-4 py-2 text-sm font-semibold"
-                >
-                    {menuOpen ? 'Close' : 'Menu'}
-                </button>
+                <div className="flex items-center gap-2">
+                    <button type="button" onClick={handleLogout} className="rounded-full border border-stone-300 px-3 py-2 text-xs font-semibold text-ink">Sign out</button>
+                    <button
+                        type="button"
+                        onClick={() => setMenuOpen((open) => !open)}
+                        aria-expanded={menuOpen}
+                        aria-label="Toggle navigation"
+                        className="rounded-full border border-stone-300 px-3 py-2 text-xs font-semibold"
+                    >
+                        {menuOpen ? 'Close' : 'Menu'}
+                    </button>
+                </div>
             </header>
 
             {menuOpen && (
@@ -72,7 +75,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                             {item.label}
                         </NavLink>
                     ))}
-                    <button type="button" onClick={handleLogout} className="rounded-xl px-4 py-3 text-left text-sm text-stone-400 hover:bg-white/10">Sign out</button>
                 </nav>
             )}
 
