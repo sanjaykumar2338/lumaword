@@ -60,9 +60,6 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::post('/auth/register', RegisteredUserController::class)
             ->middleware('throttle:registration')
             ->name('auth.register');
-        Route::post('/auth/login', [AuthenticatedSessionController::class, 'store'])
-            ->middleware('throttle:login')
-            ->name('auth.login');
         Route::post('/auth/forgot-password', PasswordResetLinkController::class)
             ->middleware('throttle:password-reset-link')
             ->name('auth.password.email');

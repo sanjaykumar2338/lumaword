@@ -48,7 +48,18 @@ class ProcessSermon implements ShouldBeUnique, ShouldQueue
     {
         Cache::lock('sermon-processing:'.$this->sermonId, (int) config('sermons.processing.lock_seconds'))
             ->block(5, function () use ($analyzer, $transcriber, $usage): void {
-                $sermon = Sermon::query()->findOrFail($this->sermonId);
+                $sermon = Sermon::query()->find($this->sermonId);
+
+                if ($sermon === null) {
+                    if ($this->usageReservationId !== null) {
+                        $reservation = AiUsageReservation::query()->find($this->usageReservationId);
+                        if ($reservation !== null) {
+                            $usage->release($reservation);
+                        }
+                    }
+
+                    return;
+                }
 
                 if ($sermon->processing_status === SermonProcessingStatus::Completed) {
                     return;

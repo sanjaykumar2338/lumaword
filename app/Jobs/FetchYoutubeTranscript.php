@@ -50,7 +50,11 @@ class FetchYoutubeTranscript implements ShouldBeUnique, ShouldQueue
         YoutubeCaptionParser $parser,
         SermonProcessingDispatcher $dispatcher,
     ): void {
-        $sermon = Sermon::query()->with(['user.youtubeConnection'])->findOrFail($this->sermonId);
+        $sermon = Sermon::query()->with(['user.youtubeConnection'])->find($this->sermonId);
+
+        if ($sermon === null) {
+            return;
+        }
 
         if (filled($sermon->transcript) || $sermon->processing_status === SermonProcessingStatus::Completed) {
             return;
@@ -71,23 +75,9 @@ class FetchYoutubeTranscript implements ShouldBeUnique, ShouldQueue
                 throw new YoutubeTranscriptUnavailableException('This video is not owned by the connected YouTube channel. Paste a transcript or upload media you are authorized to use.');
             }
 
-            $caption = filled($sermon->provider_caption_id)
-                ? [
-                    'id' => $sermon->provider_caption_id,
-                    'snippet' => ['language' => $sermon->transcript_language],
-                ]
-                : $this->selectCaption($youtube->captions($connection, $video['id']));
-
-            if (blank($sermon->provider_caption_id)) {
-                $sermon->update([
-                    'provider_caption_id' => $caption['id'],
-                    'transcript_language' => Arr::get($caption, 'snippet.language'),
-                ]);
-            }
+            $caption = $this->selectCaption($youtube->captions($connection, $video['id']));
 
             $transcript = $parser->parseVtt($youtube->downloadCaption($connection, (string) $caption['id']));
-            $this->validateTranscript($transcript);
-
             $sermon->update([
                 'transcript' => $transcript,
                 'transcript_source' => TranscriptSource::Provider,
@@ -97,6 +87,8 @@ class FetchYoutubeTranscript implements ShouldBeUnique, ShouldQueue
                 'processing_status' => SermonProcessingStatus::TranscriptReady,
                 'processing_error' => null,
             ]);
+
+            $this->validateTranscript($transcript);
 
             $dispatcher->dispatch($sermon, $sermon->user);
         } catch (YoutubeAuthorizationException $exception) {

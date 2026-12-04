@@ -13,6 +13,7 @@ use App\Services\SermonProcessingDispatcher;
 use App\Services\YoutubeApiClient;
 use App\Services\YoutubeCaptionParser;
 use App\TranscriptSource;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -22,6 +23,17 @@ use Tests\TestCase;
 class FetchYoutubeTranscriptTest extends TestCase
 {
     use LazilyRefreshDatabase;
+
+    public function test_job_exits_when_sermon_was_deleted(): void
+    {
+        (new FetchYoutubeTranscript(999999))->handle(
+            app(YoutubeApiClient::class),
+            app(YoutubeCaptionParser::class),
+            app(SermonProcessingDispatcher::class),
+        );
+
+        $this->assertDatabaseCount('sermons', 0);
+    }
 
     public function test_owned_video_caption_is_stored_and_notes_processing_is_queued(): void
     {
@@ -94,6 +106,70 @@ class FetchYoutubeTranscriptTest extends TestCase
         Queue::assertNotPushed(ProcessSermon::class);
     }
 
+    public function test_caption_download_forbidden_reports_permission_instead_of_expired_connection(): void
+    {
+        Http::preventStrayRequests();
+        Queue::fake([ProcessSermon::class]);
+        $sermon = $this->youtubeSermon();
+        $this->fakeYoutubeResponses('UC-owned-channel', Http::response([
+            'error' => ['errors' => [['reason' => 'forbidden']]],
+        ], 403));
+
+        (new FetchYoutubeTranscript($sermon->id))->handle(
+            app(YoutubeApiClient::class), app(YoutubeCaptionParser::class), app(SermonProcessingDispatcher::class),
+        );
+
+        $this->assertSame(SermonProcessingStatus::AwaitingTranscript, $sermon->refresh()->processing_status);
+        $this->assertStringContainsString('cannot download this caption', $sermon->processing_error);
+        Queue::assertNotPushed(ProcessSermon::class);
+    }
+
+    public function test_short_caption_is_saved_but_notes_are_not_queued(): void
+    {
+        Http::preventStrayRequests();
+        Queue::fake([ProcessSermon::class]);
+        $sermon = $this->youtubeSermon();
+        $this->fakeYoutubeResponses('UC-owned-channel', Http::response("WEBVTT\n\n00:00:00.000 --> 00:00:11.000\nShort caption."));
+
+        (new FetchYoutubeTranscript($sermon->id))->handle(
+            app(YoutubeApiClient::class), app(YoutubeCaptionParser::class), app(SermonProcessingDispatcher::class),
+        );
+
+        $this->assertSame(SermonProcessingStatus::AwaitingTranscript, $sermon->refresh()->processing_status);
+        $this->assertSame('Short caption.', $sermon->transcript);
+        $this->assertNotNull($sermon->provider_retrieved_at);
+        Queue::assertNotPushed(ProcessSermon::class);
+
+        $this->actingAs($sermon->user)->postJson("/api/v1/sermons/{$sermon->id}/process")
+            ->assertUnprocessable()->assertJsonValidationErrors('sermon');
+    }
+
+    public function test_expired_access_token_is_refreshed_before_caption_retrieval(): void
+    {
+        Http::preventStrayRequests();
+        Queue::fake([ProcessSermon::class]);
+        $sermon = $this->youtubeSermon();
+        $connection = $sermon->user->youtubeConnection;
+        $connection->update(['token_expires_at' => now()->subMinute(), 'refresh_token' => 'refresh-token']);
+        $this->fakeYoutubeResponses('UC-owned-channel');
+        Http::fake(['https://oauth2.googleapis.com/token' => Http::response([
+            'access_token' => 'refreshed-access-token',
+            'expires_in' => 3600,
+        ])]);
+
+        (new FetchYoutubeTranscript($sermon->id))->handle(
+            app(YoutubeApiClient::class), app(YoutubeCaptionParser::class), app(SermonProcessingDispatcher::class),
+        );
+
+        $this->assertSame(SermonProcessingStatus::Queued, $sermon->refresh()->processing_status);
+        $this->assertSame('refreshed-access-token', $connection->refresh()->access_token);
+        $this->assertSame('refresh-token', $connection->refresh_token);
+        $this->assertSame([YoutubeApiClient::SCOPE], $connection->scopes);
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://oauth2.googleapis.com/token'
+            && $request['grant_type'] === 'refresh_token');
+        Queue::assertPushed(ProcessSermon::class);
+    }
+
     public function test_terminal_provider_failure_records_a_safe_error_without_provider_details(): void
     {
         $sermon = $this->youtubeSermon();
@@ -127,7 +203,7 @@ class FetchYoutubeTranscriptTest extends TestCase
         ]);
     }
 
-    private function fakeYoutubeResponses(string $channelId): void
+    private function fakeYoutubeResponses(string $channelId, ?PromiseInterface $captionResponse = null): void
     {
         $caption = str_repeat('God is faithful in every season. ', 10);
 
@@ -135,7 +211,7 @@ class FetchYoutubeTranscriptTest extends TestCase
             'https://www.googleapis.com/youtube/v3/videos*' => Http::response([
                 'items' => [['id' => 'dQw4w9WgXcQ', 'snippet' => ['channelId' => $channelId]]],
             ]),
-            'https://www.googleapis.com/youtube/v3/captions/caption-id*' => Http::response("WEBVTT\n\n00:00:00.000 --> 00:01:00.000\n{$caption}"),
+            'https://www.googleapis.com/youtube/v3/captions/caption-id*' => $captionResponse ?? Http::response("WEBVTT\n\n00:00:00.000 --> 00:01:00.000\n{$caption}"),
             'https://www.googleapis.com/youtube/v3/captions*' => Http::response([
                 'items' => [[
                     'id' => 'caption-id',

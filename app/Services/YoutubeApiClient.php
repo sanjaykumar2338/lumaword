@@ -9,6 +9,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 class YoutubeApiClient
 {
@@ -31,7 +32,7 @@ class YoutubeApiClient
             'response_type' => 'code',
             'scope' => self::SCOPE,
             'access_type' => 'offline',
-            'prompt' => 'consent',
+            'prompt' => 'select_account consent',
             'state' => $state,
         ], '', '&', PHP_QUERY_RFC3986);
     }
@@ -60,6 +61,8 @@ class YoutubeApiClient
         ]);
 
         if ($response->unauthorized() || $response->forbidden()) {
+            $this->logGoogleFailure('channel', $response);
+
             throw new YoutubeAuthorizationException('YouTube did not authorize access to this channel.');
         }
 
@@ -106,9 +109,11 @@ class YoutubeApiClient
 
     public function downloadCaption(YoutubeConnection $connection, string $captionId): string
     {
-        return $this->authorizedGet($connection, '/youtube/v3/captions/'.rawurlencode($captionId), [
+        $response = $this->authorizedGet($connection, '/youtube/v3/captions/'.rawurlencode($captionId), [
             'tfmt' => 'vtt',
-        ])->body();
+        ], true);
+
+        return $response->body();
     }
 
     public function redirectUri(): string
@@ -116,7 +121,7 @@ class YoutubeApiClient
         return (string) (config('services.youtube.redirect_uri') ?: route('api.v1.youtube.callback'));
     }
 
-    private function authorizedGet(YoutubeConnection $connection, string $path, array $query): Response
+    private function authorizedGet(YoutubeConnection $connection, string $path, array $query, bool $captionDownload = false): Response
     {
         $response = $this->apiRequest($this->accessToken($connection))->get($path, $query);
 
@@ -124,8 +129,25 @@ class YoutubeApiClient
             $response = $this->apiRequest($this->accessToken($connection, true))->get($path, $query);
         }
 
-        if ($response->unauthorized() || $response->forbidden()) {
+        if ($response->unauthorized() || ($response->forbidden() && $this->errorReason($response) === 'insufficientPermissions')) {
+            $this->logGoogleFailure('youtube_api', $response);
+
             throw new YoutubeAuthorizationException('Reconnect YouTube to confirm access to this video.');
+        }
+
+        $permissionDenied = $response->forbidden()
+            && ! in_array($this->errorReason($response), ['quotaExceeded', 'dailyLimitExceeded', 'rateLimitExceeded'], true);
+
+        if ($permissionDenied && $captionDownload) {
+            $this->logGoogleFailure('caption_download', $response);
+
+            throw new YoutubeTranscriptUnavailableException('The connected YouTube account cannot download this caption. Select the Google account with permission to edit this video’s captions, or paste a fuller transcript or upload authorized media.');
+        }
+
+        if ($permissionDenied) {
+            $this->logGoogleFailure('youtube_api', $response);
+
+            throw new YoutubeTranscriptUnavailableException('YouTube denied access to this video or its captions. Connect the account that owns the video, or paste a transcript or upload authorized media.');
         }
 
         $response->throw();
@@ -154,7 +176,7 @@ class YoutubeApiClient
             'access_token' => $payload['access_token'],
             'refresh_token' => $payload['refresh_token'] ?: $connection->refresh_token,
             'token_expires_at' => now()->addSeconds($payload['expires_in']),
-            'scopes' => preg_split('/\s+/', trim($payload['scope'])) ?: [self::SCOPE],
+            'scopes' => $payload['scope'] !== '' ? preg_split('/\s+/', trim($payload['scope'])) : $connection->scopes,
         ]);
 
         return $payload['access_token'];
@@ -178,6 +200,8 @@ class YoutubeApiClient
             ->post('https://oauth2.googleapis.com/token', $fields);
 
         if (! $response->successful()) {
+            $this->logGoogleFailure('oauth_token', $response);
+
             throw new YoutubeAuthorizationException('YouTube authorization could not be completed.');
         }
 
@@ -197,7 +221,25 @@ class YoutubeApiClient
             'access_token' => $accessToken,
             'refresh_token' => is_string($response->json('refresh_token')) ? $response->json('refresh_token') : null,
             'expires_in' => max(60, (int) $response->json('expires_in', 3600)),
-            'scope' => (string) $response->json('scope', self::SCOPE),
+            'scope' => (string) $response->json('scope', ''),
         ];
+    }
+
+    private function errorReason(Response $response): ?string
+    {
+        $reason = $response->json('error.errors.0.reason');
+
+        return is_string($reason) ? $reason : null;
+    }
+
+    private function logGoogleFailure(string $operation, Response $response): void
+    {
+        $reason = $this->errorReason($response) ?? $response->json('error');
+
+        Log::warning('YouTube request rejected.', [
+            'operation' => $operation,
+            'http_status' => $response->status(),
+            'reason' => is_string($reason) ? $reason : null,
+        ]);
     }
 }

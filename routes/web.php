@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Api\V1\YoutubeConnectionController;
 use App\Http\Controllers\Api\V1\YoutubeOAuthCallbackController;
 use App\Http\Controllers\StripeWebhookController;
@@ -9,6 +10,9 @@ Route::view('/', 'app')->name('home');
 Route::post('/stripe/webhook', [StripeWebhookController::class, 'handleWebhook'])->name('cashier.webhook');
 
 Route::middleware('guest')->group(function (): void {
+    Route::post('/api/v1/auth/login', [AuthenticatedSessionController::class, 'store'])
+        ->middleware('throttle:login')
+        ->name('api.v1.auth.login');
     Route::view('/login', 'app')->name('login');
     Route::view('/register', 'app')->name('register');
     Route::view('/forgot-password', 'app')->name('password.request');

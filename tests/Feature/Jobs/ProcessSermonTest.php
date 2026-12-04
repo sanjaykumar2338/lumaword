@@ -19,6 +19,18 @@ class ProcessSermonTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
+    public function test_job_exits_when_sermon_was_deleted(): void
+    {
+        $analyzer = $this->mock(SermonAnalyzer::class);
+        $analyzer->shouldNotReceive('analyze');
+        $transcriber = $this->mock(MediaTranscriber::class);
+        $transcriber->shouldNotReceive('transcribe');
+
+        (new ProcessSermon(999999))->handle($analyzer, $transcriber, app(AiUsageService::class));
+
+        $this->assertDatabaseCount('sermons', 0);
+    }
+
     public function test_transcript_sermon_persists_notes_and_completes(): void
     {
         $sermon = Sermon::factory()->create(['processing_status' => SermonProcessingStatus::Queued]);

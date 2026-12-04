@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Exceptions\YoutubeAuthorizationException;
 use App\Http\Controllers\Controller;
 use App\Services\YoutubeApiClient;
 use Illuminate\Http\RedirectResponse;
@@ -32,14 +33,19 @@ class YoutubeOAuthCallbackController extends Controller
             $tokens = $youtube->exchangeCode($code);
             $channel = $youtube->channel($tokens['access_token']);
             $existingConnection = $request->user()->youtubeConnection()->first();
+            $refreshToken = $tokens['refresh_token'] ?: ($existingConnection?->channel_id === $channel['id'] ? $existingConnection->refresh_token : null);
+
+            if (blank($refreshToken) || ! in_array(YoutubeApiClient::SCOPE, preg_split('/\s+/', trim($tokens['scope'])) ?: [], true)) {
+                throw new YoutubeAuthorizationException('YouTube did not grant the required offline caption access.');
+            }
 
             $request->user()->youtubeConnection()->updateOrCreate([], [
                 'channel_id' => $channel['id'],
                 'channel_title' => $channel['title'],
                 'access_token' => $tokens['access_token'],
-                'refresh_token' => $tokens['refresh_token'] ?: $existingConnection?->refresh_token,
+                'refresh_token' => $refreshToken,
                 'token_expires_at' => now()->addSeconds($tokens['expires_in']),
-                'scopes' => preg_split('/\s+/', trim($tokens['scope'])) ?: [YoutubeApiClient::SCOPE],
+                'scopes' => preg_split('/\s+/', trim($tokens['scope'])),
             ]);
         } catch (Throwable) {
             return redirect('/sermons/new?youtube=connection_failed');

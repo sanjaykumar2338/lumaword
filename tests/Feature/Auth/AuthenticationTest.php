@@ -23,6 +23,18 @@ class AuthenticationTest extends TestCase
         $this->assertAuthenticatedAs($user);
     }
 
+    public function test_website_login_has_a_session_without_an_origin_header(): void
+    {
+        $user = User::factory()->create(['email' => 'website@example.com']);
+
+        $this->postJson('/api/v1/auth/login', [
+            'email' => 'website@example.com',
+            'password' => 'password',
+        ])->assertOk()->assertJsonPath('data.id', $user->id);
+
+        $this->assertAuthenticatedAs($user, 'web');
+    }
+
     public function test_invalid_credentials_return_422_and_leave_user_unauthenticated(): void
     {
         User::factory()->create(['email' => 'randy@example.com']);

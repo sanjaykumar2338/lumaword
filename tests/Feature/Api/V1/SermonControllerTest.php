@@ -10,6 +10,7 @@ use App\Models\SermonNote;
 use App\Models\User;
 use App\Models\YoutubeConnection;
 use App\SermonProcessingStatus;
+use App\SermonSourceType;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
@@ -93,6 +94,42 @@ class SermonControllerTest extends TestCase
             ->assertJsonPath('data.provider_video_id', 'dQw4w9WgXcQ');
         $sermon = Sermon::query()->sole();
         Queue::assertPushed(FetchYoutubeTranscript::class, fn (FetchYoutubeTranscript $job): bool => $job->sermonId === $sermon->id);
+    }
+
+    public function test_existing_youtube_sermon_can_be_retried_after_connection(): void
+    {
+        Queue::fake([FetchYoutubeTranscript::class]);
+        $user = User::factory()->create();
+        $sermon = Sermon::factory()->for($user)->create([
+            'source_type' => SermonSourceType::Url,
+            'source_url' => 'https://youtu.be/7RPZ1cDsX5k',
+            'source_provider' => 'youtube',
+            'provider_video_id' => '7RPZ1cDsX5k',
+            'transcript' => null,
+            'processing_status' => SermonProcessingStatus::AwaitingTranscript,
+        ]);
+
+        $this->actingAs($user)->postJson("/api/v1/sermons/{$sermon->id}/process")
+            ->assertUnprocessable()->assertJsonValidationErrors('sermon');
+
+        YoutubeConnection::factory()->for($user)->create();
+
+        $this->actingAs($user)->postJson("/api/v1/sermons/{$sermon->id}/process")
+            ->assertOk()->assertJsonPath('data.processing_status', 'retrieving_transcript')
+            ->assertJsonPath('data.processing_error', null);
+        Queue::assertPushed(FetchYoutubeTranscript::class, fn (FetchYoutubeTranscript $job): bool => $job->sermonId === $sermon->id);
+    }
+
+    public function test_youtube_submission_without_connection_explains_how_to_continue(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/api/v1/sermons', [
+            'source_type' => 'url',
+            'source_url' => 'https://youtu.be/7RPZ1cDsX5k',
+        ])->assertCreated()
+            ->assertJsonPath('data.processing_status', 'awaiting_transcript')
+            ->assertJsonPath('data.processing_error', 'Connect the YouTube channel that owns this video, then retry this sermon. You can also paste a transcript or upload authorized media.');
     }
 
     public function test_youtube_channel_or_playlist_link_returns_422(): void

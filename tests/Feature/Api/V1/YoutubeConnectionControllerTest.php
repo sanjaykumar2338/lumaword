@@ -51,6 +51,7 @@ class YoutubeConnectionControllerTest extends TestCase
         $authorizationUrl = $response->json('authorization_url');
         $this->assertStringStartsWith('https://accounts.google.com/o/oauth2/v2/auth?', $authorizationUrl);
         $this->assertStringContainsString(rawurlencode(YoutubeApiClient::SCOPE), $authorizationUrl);
+        $this->assertStringContainsString('prompt=select_account%20consent', $authorizationUrl);
     }
 
     public function test_callback_stores_encrypted_tokens_for_the_authorized_channel(): void
@@ -98,6 +99,32 @@ class YoutubeConnectionControllerTest extends TestCase
         $response->assertRedirect('/sermons/new?youtube=connection_failed');
         $this->assertDatabaseCount('youtube_connections', 0);
         Http::assertNothingSent();
+    }
+
+    public function test_callback_does_not_reuse_another_channels_refresh_token(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://oauth2.googleapis.com/token' => Http::response([
+                'access_token' => 'new-access-token',
+                'expires_in' => 3600,
+                'scope' => YoutubeApiClient::SCOPE,
+            ]),
+            'https://www.googleapis.com/youtube/v3/channels*' => Http::response([
+                'items' => [['id' => 'UC-new-channel', 'snippet' => ['title' => 'New Channel']]],
+            ]),
+        ]);
+        config(['services.youtube.client_id' => 'client-id', 'services.youtube.client_secret' => 'client-secret']);
+        $user = User::factory()->create();
+        YoutubeConnection::factory()->for($user)->create(['channel_id' => 'UC-old-channel', 'refresh_token' => 'old-refresh-token']);
+
+        $this->actingAs($user)->withSession(['youtube_oauth_state' => 'expected-state'])
+            ->get('/api/v1/youtube/callback?state=expected-state&code=authorization-code')
+            ->assertRedirect('/sermons/new?youtube=connection_failed');
+
+        $connection = $user->youtubeConnection()->firstOrFail();
+        $this->assertSame('UC-old-channel', $connection->channel_id);
+        $this->assertSame('old-refresh-token', $connection->refresh_token);
     }
 
     public function test_disconnect_removes_only_the_authenticated_users_connection(): void

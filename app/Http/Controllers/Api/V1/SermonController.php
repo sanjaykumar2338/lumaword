@@ -115,11 +115,17 @@ class SermonController extends Controller
                 ]);
             }
             $sermon->refresh();
+        } elseif ($sourceType === SermonSourceType::Url
+            && $sermon->source_provider === 'youtube'
+            && ! $user->youtubeConnection()->exists()) {
+            $sermon->update([
+                'processing_error' => 'Connect the YouTube channel that owns this video, then retry this sermon. You can also paste a transcript or upload authorized media.',
+            ]);
         }
 
         $message = match ($sermon->processing_status) {
             SermonProcessingStatus::RetrievingTranscript => 'Sermon link saved. Luma is checking the connected channel for an authorized caption.',
-            SermonProcessingStatus::AwaitingTranscript => 'Sermon link saved. Add an authorized transcript or media file to continue.',
+            SermonProcessingStatus::AwaitingTranscript => $sermon->processing_error ?? 'Sermon link saved. Add an authorized transcript or media file to continue.',
             default => 'Sermon submitted for background processing.',
         };
 
