@@ -12,6 +12,9 @@ Route::view('/terms', 'terms')->name('terms');
 Route::view('/account-deletion', 'account-deletion')->name('account-deletion');
 Route::view('/support', 'support')->name('support');
 Route::post('/stripe/webhook', [StripeWebhookController::class, 'handleWebhook'])->name('cashier.webhook');
+Route::get('/api/v1/youtube/callback', YoutubeOAuthCallbackController::class)
+    ->middleware('throttle:youtube-connection')
+    ->name('api.v1.youtube.callback');
 
 Route::middleware('guest')->group(function (): void {
     Route::post('/api/v1/auth/login', [AuthenticatedSessionController::class, 'store'])
@@ -27,9 +30,6 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/api/v1/youtube/connection', [YoutubeConnectionController::class, 'store'])
         ->middleware('throttle:youtube-connection')
         ->name('api.v1.youtube.connection.store');
-    Route::get('/api/v1/youtube/callback', YoutubeOAuthCallbackController::class)
-        ->middleware('throttle:youtube-connection')
-        ->name('api.v1.youtube.callback');
 
     Route::view('/dashboard', 'app')->name('dashboard');
     Route::view('/sermons', 'app')->name('sermons.index');

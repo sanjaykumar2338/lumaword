@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\V1\DevotionalController;
 use App\Http\Controllers\Api\V1\DevotionalReminderPreferenceController;
 use App\Http\Controllers\Api\V1\EntitlementController;
 use App\Http\Controllers\Api\V1\MobilePurchaseController;
+use App\Http\Controllers\Api\V1\MobileYoutubeConnectionController;
 use App\Http\Controllers\Api\V1\NotificationPreferenceController;
 use App\Http\Controllers\Api\V1\PasswordController;
 use App\Http\Controllers\Api\V1\ProfileController;
@@ -181,6 +182,9 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
 
         Route::get('/youtube/connection', [YoutubeConnectionController::class, 'show'])
             ->name('youtube.connection.show');
+        Route::post('/mobile/youtube/connection', MobileYoutubeConnectionController::class)
+            ->middleware('throttle:youtube-connection')
+            ->name('mobile.youtube.connection.store');
         Route::delete('/youtube/connection', [YoutubeConnectionController::class, 'destroy'])
             ->middleware('throttle:youtube-connection')
             ->name('youtube.connection.destroy');
