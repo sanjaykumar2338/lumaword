@@ -32,7 +32,7 @@ class SermonCompanionAttachmentProcessor
             throw new RuntimeException('OpenAI returned an invalid note extraction.');
         }
 
-        return ['extracted_text' => trim($decoded['extracted_text']), 'is_unclear' => (bool) ($decoded['is_unclear'] ?? false), 'language' => is_string($decoded['language'] ?? null) ? $decoded['language'] : null];
+        return ['extracted_text' => trim($decoded['extracted_text']), 'is_unclear' => (bool) ($decoded['is_unclear'] ?? false), 'language' => $this->normalizeLanguage($decoded['language'] ?? null)];
     }
 
     /** @return array{extracted_text: string, is_unclear: bool, language: ?string} */
@@ -56,7 +56,33 @@ class SermonCompanionAttachmentProcessor
             throw new UnexpectedValueException('No audible speech was transcribed. Please review the recording and try a clearer sample.');
         }
 
-        return ['extracted_text' => trim($text), 'is_unclear' => false, 'language' => is_string($response->json('language')) ? $response->json('language') : null];
+        return ['extracted_text' => trim($text), 'is_unclear' => false, 'language' => $this->normalizeLanguage($response->json('language')) ?? $attachment->language];
+    }
+
+    private function normalizeLanguage(mixed $language): ?string
+    {
+        if (! is_string($language)) {
+            return null;
+        }
+
+        $language = strtolower(trim($language));
+        if (preg_match('/^[a-z]{2}$/', $language) === 1) {
+            return $language;
+        }
+
+        return [
+            'english' => 'en',
+            'spanish' => 'es',
+            'french' => 'fr',
+            'german' => 'de',
+            'portuguese' => 'pt',
+            'hindi' => 'hi',
+            'italian' => 'it',
+            'arabic' => 'ar',
+            'chinese' => 'zh',
+            'japanese' => 'ja',
+            'korean' => 'ko',
+        ][$language] ?? null;
     }
 
     private function client(): PendingRequest
