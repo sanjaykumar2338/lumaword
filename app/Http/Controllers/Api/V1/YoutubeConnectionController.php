@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Services\YoutubeApiClient;
+use App\TranscriptSource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class YoutubeConnectionController extends Controller
@@ -38,10 +40,24 @@ class YoutubeConnectionController extends Controller
         return response()->json(['authorization_url' => $youtube->authorizationUrl($state)]);
     }
 
-    public function destroy(Request $request): JsonResponse
+    public function destroy(Request $request, YoutubeApiClient $youtube): JsonResponse
     {
-        $request->user()->youtubeConnection()->delete();
+        $user = $request->user();
+        $connection = $user->youtubeConnection()->first();
 
-        return response()->json(['message' => 'YouTube channel disconnected.']);
+        if ($connection !== null) {
+            $youtube->revoke($connection);
+        }
+
+        DB::transaction(function () use ($user): void {
+            $user->sermons()->where('transcript_source', TranscriptSource::Provider->value)
+                ->get()->each(function ($sermon): void {
+                    $sermon->devotionals()->delete();
+                    $sermon->delete();
+                });
+            $user->youtubeConnection()->delete();
+        });
+
+        return response()->json(['message' => 'YouTube channel disconnected and retrieved caption studies deleted.']);
     }
 }

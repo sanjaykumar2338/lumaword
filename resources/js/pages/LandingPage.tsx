@@ -7,6 +7,8 @@ const features = [
     ['02', 'Sermon to study', 'Keep authorized sermon content, Bible references, notes, and questions together in one study space.'],
     ['03', 'Explore biblical context', 'Study passages with historical context, themes, word studies, cross-references, and reflection prompts.'],
     ['04', 'Build a reading rhythm', 'Follow guided reading plans and mark your progress as you spend time in Scripture.'],
+    ['05', 'Sermon Companion', 'Bring handwritten notes, photographs, and documents into a personal sermon study space.'],
+    ['06', 'Audio and YouTube', 'Process authorized recordings and retrieve available captions from a YouTube channel you connect and own.'],
 ];
 
 const joinSteps = [
@@ -61,6 +63,6 @@ export function LandingPage() {
 
             <section id="feedback" className="border-y border-black/10 bg-acid/35"><div className="mx-auto grid max-w-7xl items-center gap-8 px-5 py-16 sm:px-8 lg:grid-cols-[1fr_auto] lg:px-10 lg:py-20"><div><p className="text-xs font-bold uppercase tracking-[0.22em] text-moss">Help shape LUMA</p><h2 className="mt-4 text-4xl font-semibold tracking-[-0.055em]">What felt useful? What was confusing?</h2><p className="mt-4 max-w-2xl leading-7 text-stone-700">Beta feedback goes directly to the LUMA team. Sign in, explore the app, and tell us what would make you come back.</p></div><Link to={user ? '/feedback' : '/login'} className="inline-flex min-h-13 items-center justify-center rounded-full bg-ink px-7 font-semibold text-white hover:bg-moss">{user ? 'Share feedback' : 'Join and share feedback'} <span className="ml-3" aria-hidden="true">→</span></Link></div></section>
         </main>
-        <footer className="bg-ink text-stone-400"><div className="mx-auto flex max-w-7xl flex-col gap-5 px-5 py-10 sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:px-10"><Brand inverse /><p className="text-xs">LUMA is a study companion. Verify AI-generated material with Scripture and trusted sources.</p></div></footer>
+        <footer className="bg-ink text-stone-400"><div className="mx-auto flex max-w-7xl flex-col gap-5 px-5 py-10 sm:px-8 lg:px-10"><Brand inverse /><p className="text-xs">LUMA is a study companion. Verify AI-generated material with Scripture and trusted sources.</p><nav aria-label="Footer navigation" className="flex flex-wrap gap-x-6 gap-y-2 text-sm"><a href="/privacy" className="hover:text-acid">Privacy Policy</a><a href="/terms" className="hover:text-acid">Terms of Service</a><a href="/account-deletion" className="hover:text-acid">Account Deletion</a><a href="/support" className="hover:text-acid">Support</a></nav></div></footer>
     </div>;
 }

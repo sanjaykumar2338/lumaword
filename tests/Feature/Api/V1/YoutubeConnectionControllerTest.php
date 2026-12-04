@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Api\V1;
 
+use App\Models\Sermon;
 use App\Models\User;
 use App\Models\YoutubeConnection;
 use App\Services\YoutubeApiClient;
+use App\TranscriptSource;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -129,15 +131,22 @@ class YoutubeConnectionControllerTest extends TestCase
 
     public function test_disconnect_removes_only_the_authenticated_users_connection(): void
     {
+        Http::preventStrayRequests();
+        Http::fake(['https://oauth2.googleapis.com/revoke' => Http::response('', 200)]);
         $user = User::factory()->create();
         $otherUser = User::factory()->create();
         YoutubeConnection::factory()->for($user)->create();
         $otherConnection = YoutubeConnection::factory()->for($otherUser)->create();
+        $providerSermon = Sermon::factory()->for($user)->create(['transcript_source' => TranscriptSource::Provider]);
+        $pastedSermon = Sermon::factory()->for($user)->create();
 
         $response = $this->actingAs($user)->deleteJson('/api/v1/youtube/connection');
 
-        $response->assertOk()->assertJsonPath('message', 'YouTube channel disconnected.');
+        $response->assertOk()->assertJsonPath('message', 'YouTube channel disconnected and retrieved caption studies deleted.');
         $this->assertDatabaseMissing('youtube_connections', ['user_id' => $user->id]);
         $this->assertModelExists($otherConnection);
+        $this->assertModelMissing($providerSermon);
+        $this->assertModelExists($pastedSermon);
+        Http::assertSentCount(1);
     }
 }

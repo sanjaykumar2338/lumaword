@@ -16,7 +16,7 @@ import {
     getCurrentBrowserPushSubscription,
     isBrowserPushAvailable,
 } from '../lib/browserPush';
-import type { DevotionalReminderPreference, MessageResponse, ResourceResponse, User } from '../types';
+import type { DevotionalReminderPreference, MessageResponse, ResourceResponse, User, YoutubeConnectionStatus } from '../types';
 
 export function SettingsPage() {
     const { user, setUser } = useAuth();
@@ -26,6 +26,13 @@ export function SettingsPage() {
     const [passwordErrors, setPasswordErrors] = useState<Record<string, string[]>>({});
     const [reminderErrors, setReminderErrors] = useState<Record<string, string[]>>({});
     const [notice, setNotice] = useState('');
+    const [deletionPassword, setDeletionPassword] = useState('');
+    const [deletionConfirmation, setDeletionConfirmation] = useState('');
+    const [deletionError, setDeletionError] = useState('');
+    const [deletingAccount, setDeletingAccount] = useState(false);
+    const [youtubeConnection, setYoutubeConnection] = useState<YoutubeConnectionStatus | null>(null);
+    const [disconnectingYoutube, setDisconnectingYoutube] = useState(false);
+    const [youtubeError, setYoutubeError] = useState('');
     const [reminder, setReminder] = useState<DevotionalReminderPreference | null>(null);
     const [reminderLoading, setReminderLoading] = useState(true);
     const [reminderWorking, setReminderWorking] = useState(false);
@@ -36,6 +43,12 @@ export function SettingsPage() {
     const [testNotificationWorking, setTestNotificationWorking] = useState(false);
     const [testNotificationRetryAfter, setTestNotificationRetryAfter] = useState(0);
     const [testNotificationStatus, setTestNotificationStatus] = useState<TestNotificationStatus | null>(null);
+
+    useEffect(() => {
+        apiRequest<YoutubeConnectionStatus>('/api/v1/youtube/connection')
+            .then(setYoutubeConnection)
+            .catch(() => setYoutubeConnection(null));
+    }, []);
 
     useEffect(() => {
         if (testNotificationRetryAfter <= 0) {
@@ -104,6 +117,39 @@ export function SettingsPage() {
             setPasswords({ current_password: '', password: '', password_confirmation: '' }); setNotice(response.message);
         } catch (error) {
             setPasswordErrors(error instanceof ApiError ? error.errors : { current_password: ['Unable to update your password.'] });
+        }
+    };
+
+    const deleteAccount = async (event: FormEvent) => {
+        event.preventDefault();
+        setDeletionError('');
+        setDeletingAccount(true);
+
+        try {
+            await apiRequest<MessageResponse>('/api/v1/user', {
+                method: 'DELETE',
+                body: JSON.stringify({ confirmation: deletionConfirmation, current_password: deletionPassword }),
+            });
+            window.location.replace('/');
+        } catch (error) {
+            setDeletionError(error instanceof ApiError ? error.errors.subscription?.[0] ?? error.errors.current_password?.[0] ?? error.message : 'Account deletion failed. Please try again.');
+            setDeletingAccount(false);
+        }
+    };
+
+    const disconnectYoutube = async () => {
+        if (!window.confirm('Disconnect YouTube and delete studies created from retrieved YouTube captions?')) return;
+        setDisconnectingYoutube(true);
+        setYoutubeError('');
+
+        try {
+            const response = await apiRequest<MessageResponse>('/api/v1/youtube/connection', { method: 'DELETE' });
+            setYoutubeConnection((connection) => connection ? { ...connection, connected: false, channel: null } : null);
+            setNotice(response.message);
+        } catch (error) {
+            setYoutubeError(error instanceof ApiError ? error.message : 'YouTube could not be disconnected. Please try again.');
+        } finally {
+            setDisconnectingYoutube(false);
         }
     };
 
@@ -243,6 +289,12 @@ export function SettingsPage() {
             </div>
 
             <section className="mt-6 rounded-[1.75rem] border border-black/10 bg-paper p-6 sm:p-8" aria-labelledby="membership-title"><div id="membership-title"><BillingOverview compact /></div></section>
+            <section className="mt-6 rounded-[1.75rem] border border-black/10 bg-paper p-6 sm:p-8" aria-labelledby="youtube-title">
+                <h2 id="youtube-title" className="text-2xl font-semibold">YouTube connection</h2>
+                <p className="mt-2 text-sm text-stone-600">{youtubeConnection?.connected ? `${youtubeConnection.channel?.title ?? 'Your channel'} is connected.` : 'No YouTube channel is connected.'}</p>
+                {youtubeConnection?.connected && <><p className="mt-3 max-w-2xl text-sm leading-6 text-stone-600">Disconnecting revokes LUMA's Google access and deletes LUMA studies created from retrieved YouTube captions, including generated notes. It does not delete anything on YouTube.</p><button type="button" disabled={disconnectingYoutube} onClick={disconnectYoutube} className="mt-4 rounded-xl border border-red-300 px-5 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{disconnectingYoutube ? 'Disconnecting…' : 'Disconnect YouTube'}</button></>}
+                {youtubeError && <p role="alert" className="mt-3 text-sm text-red-700">{youtubeError}</p>}
+            </section>
             <section className="mt-6 rounded-[1.75rem] border border-black/10 bg-paper p-6 sm:p-8" aria-labelledby="reminders-title">
                 <p className="text-xs font-bold uppercase tracking-[0.22em] text-moss">Devotional rhythm</p><h2 id="reminders-title" className="mt-2 text-2xl font-semibold">Daily reminders</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-stone-600">Receive one respectful reminder at your local time if you have not completed a devotional that day. Browser permission is requested only when you choose to enable it.</p>
                 {reminderErrors.enabled?.[0] && <p role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">{reminderErrors.enabled[0]}</p>}
@@ -257,6 +309,16 @@ export function SettingsPage() {
                     {browserPushAvailable && !reminder.push_supported && <p className="text-xs text-amber-800 sm:col-span-2">Web Push keys must be configured on the server before notifications can be enabled.</p>}
                     <p className="text-xs leading-5 text-stone-500 sm:col-span-2">Web Push works in supported desktop and mobile browsers over HTTPS. This does not enable native iOS app notifications.</p>
                 </form>}
+            </section>
+            <section className="mt-6 rounded-[1.75rem] border border-red-300 bg-paper p-6 sm:p-8" aria-labelledby="delete-account-title">
+                <h2 id="delete-account-title" className="text-2xl font-semibold">Delete your account</h2>
+                <p className="mt-3 max-w-2xl text-sm leading-6 text-stone-600">This permanently removes your LUMA account and saved study content. Cancel an active web membership through Manage billing first. Apple App Store or Google Play subscriptions must be cancelled in the store separately. Read the <a href="/account-deletion" className="font-semibold underline underline-offset-2">account deletion details</a> before continuing.</p>
+                <form onSubmit={deleteAccount} className="mt-6 grid max-w-md gap-4">
+                    <label className="grid gap-2 text-sm font-semibold">Current password<input type="password" autoComplete="current-password" required value={deletionPassword} onChange={(event) => setDeletionPassword(event.target.value)} className="h-11 rounded-xl border border-stone-300 bg-white px-3 font-normal" /></label>
+                    <label className="grid gap-2 text-sm font-semibold">Type DELETE to confirm<input type="text" required pattern="DELETE" value={deletionConfirmation} onChange={(event) => setDeletionConfirmation(event.target.value)} className="h-11 rounded-xl border border-stone-300 bg-white px-3 font-normal" /></label>
+                    {deletionError && <p role="alert" className="text-sm text-red-700">{deletionError}</p>}
+                    <button type="submit" disabled={deletingAccount || deletionConfirmation !== 'DELETE'} className="h-11 justify-self-start rounded-xl bg-red-700 px-5 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50">{deletingAccount ? 'Deleting account…' : 'Permanently delete account'}</button>
+                </form>
             </section>
         </AppShell>
     );

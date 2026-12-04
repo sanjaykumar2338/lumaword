@@ -121,6 +121,21 @@ class YoutubeApiClient
         return (string) (config('services.youtube.redirect_uri') ?: route('api.v1.youtube.callback'));
     }
 
+    public function revoke(YoutubeConnection $connection): void
+    {
+        $response = Http::asForm()
+            ->connectTimeout((int) config('services.youtube.connect_timeout'))
+            ->timeout((int) config('services.youtube.timeout'))
+            ->post('https://oauth2.googleapis.com/revoke', ['token' => $connection->refresh_token]);
+
+        if ($response->successful() || ($response->badRequest() && $response->json('error') === 'invalid_token')) {
+            return;
+        }
+
+        $this->logGoogleFailure('oauth_revoke', $response);
+        throw new YoutubeAuthorizationException('Google access could not be revoked. Please try again or revoke LUMA in your Google account settings.');
+    }
+
     private function authorizedGet(YoutubeConnection $connection, string $path, array $query, bool $captionDownload = false): Response
     {
         $response = $this->apiRequest($this->accessToken($connection))->get($path, $query);

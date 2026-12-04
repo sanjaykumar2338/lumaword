@@ -15,6 +15,9 @@ class DeleteAccountRequest extends FormRequest
     /** @return array<string, ValidationRule|array<mixed>|string> */
     public function rules(): array
     {
-        return ['confirmation' => ['required', 'string', 'in:DELETE']];
+        return [
+            'confirmation' => ['required', 'string', 'in:DELETE'],
+            'current_password' => ['sometimes', 'required', 'string', 'current_password'],
+        ];
     }
 }
