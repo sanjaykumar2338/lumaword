@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Brand } from './Brand';
 
@@ -78,8 +78,23 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </nav>
             )}
 
-            <main className="min-h-screen lg:pl-64">
-                <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-10 lg:px-10">{children}</div>
+            <main className="flex min-h-screen flex-col lg:pl-64">
+                <div className="mx-auto w-full max-w-7xl flex-1 px-5 py-8 sm:px-8 sm:py-10 lg:px-10">{children}</div>
+                <footer className="bg-ink text-stone-400">
+                    <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-5 py-10 sm:px-8 lg:px-10">
+                        <Link to="/dashboard" className="group inline-flex items-center gap-3" aria-label="LUMA home">
+                            <span className="grid size-11 place-items-center rounded-xl bg-paper"><img src="/logo-mark.png" alt="" className="size-10 object-contain" /></span>
+                            <span className="text-lg font-bold tracking-[0.18em] text-white">LUMA</span>
+                        </Link>
+                        <p className="text-xs">LUMA is a study companion. Verify AI-generated material with Scripture and trusted sources.</p>
+                        <nav aria-label="Footer navigation" className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+                            <a href="/privacy" className="hover:text-acid">Privacy Policy</a>
+                            <a href="/terms" className="hover:text-acid">Terms of Service</a>
+                            <a href="/support" className="hover:text-acid">Contact Support</a>
+                            <a href="/account-deletion" className="hover:text-acid">Account Deletion</a>
+                        </nav>
+                    </div>
+                </footer>
             </main>
         </div>
     );
