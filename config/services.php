@@ -64,6 +64,7 @@ return [
         'client_id' => env('YOUTUBE_CLIENT_ID'),
         'client_secret' => env('YOUTUBE_CLIENT_SECRET'),
         'redirect_uri' => env('YOUTUBE_REDIRECT_URI'),
+        'caption_ai_processing_enabled' => (bool) env('YOUTUBE_CAPTION_AI_PROCESSING_ENABLED', false),
         'connect_timeout' => (int) env('YOUTUBE_CONNECT_TIMEOUT', 5),
         'timeout' => (int) env('YOUTUBE_TIMEOUT', 20),
     ],

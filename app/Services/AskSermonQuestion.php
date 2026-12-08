@@ -8,6 +8,7 @@ use App\Models\SermonConversation;
 use App\Models\SermonMessage;
 use App\Models\User;
 use App\SermonProcessingStatus;
+use App\TranscriptSource;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -39,6 +40,11 @@ class AskSermonQuestion
 
     public function unavailableReason(Sermon $sermon): ?string
     {
+        if ($sermon->transcript_source === TranscriptSource::Provider
+            && ! config('services.youtube.caption_ai_processing_enabled')) {
+            return 'AI questions about retrieved YouTube captions are paused pending policy review.';
+        }
+
         if (blank($sermon->transcript)) {
             return 'Ask Luma is unavailable until this sermon has a transcript.';
         }

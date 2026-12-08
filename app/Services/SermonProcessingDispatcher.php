@@ -6,6 +6,7 @@ use App\Jobs\ProcessSermon;
 use App\Models\Sermon;
 use App\Models\User;
 use App\SermonProcessingStatus;
+use App\TranscriptSource;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -15,6 +16,13 @@ class SermonProcessingDispatcher
 
     public function dispatch(Sermon $sermon, User $user): bool
     {
+        if ($sermon->transcript_source === TranscriptSource::Provider
+            && ! config('services.youtube.caption_ai_processing_enabled')) {
+            throw ValidationException::withMessages([
+                'sermon' => 'AI processing of retrieved YouTube captions is paused pending policy review. Paste a transcript you are authorized to use or upload authorized media instead.',
+            ]);
+        }
+
         $startedToday = $user->sermons()
             ->whereKeyNot($sermon->id)
             ->where('processing_started_at', '>=', now()->startOfDay())

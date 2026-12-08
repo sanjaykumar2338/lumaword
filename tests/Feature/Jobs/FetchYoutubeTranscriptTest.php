@@ -57,6 +57,25 @@ class FetchYoutubeTranscriptTest extends TestCase
         Http::assertSentCount(3);
     }
 
+    public function test_retrieved_caption_is_saved_without_openai_processing_while_policy_review_is_pending(): void
+    {
+        Http::preventStrayRequests();
+        Queue::fake([ProcessSermon::class]);
+        $sermon = $this->youtubeSermon();
+        config(['services.youtube.caption_ai_processing_enabled' => false]);
+        $this->fakeYoutubeResponses('UC-owned-channel');
+
+        (new FetchYoutubeTranscript($sermon->id))->handle(
+            app(YoutubeApiClient::class), app(YoutubeCaptionParser::class), app(SermonProcessingDispatcher::class),
+        );
+
+        $this->assertSame(SermonProcessingStatus::TranscriptReady, $sermon->refresh()->processing_status);
+        $this->assertSame(TranscriptSource::Provider, $sermon->transcript_source);
+        $this->assertStringContainsString('paused pending policy review', $sermon->processing_error);
+        Queue::assertNotPushed(ProcessSermon::class);
+        Http::assertSentCount(3);
+    }
+
     public function test_video_from_another_channel_requires_a_user_supplied_transcript(): void
     {
         Http::preventStrayRequests();
@@ -183,7 +202,11 @@ class FetchYoutubeTranscriptTest extends TestCase
 
     private function youtubeSermon(): Sermon
     {
-        config(['services.youtube.client_id' => 'client-id', 'services.youtube.client_secret' => 'client-secret']);
+        config([
+            'services.youtube.client_id' => 'client-id',
+            'services.youtube.client_secret' => 'client-secret',
+            'services.youtube.caption_ai_processing_enabled' => true,
+        ]);
         $user = User::factory()->create();
         YoutubeConnection::factory()->for($user)->create([
             'channel_id' => 'UC-owned-channel',

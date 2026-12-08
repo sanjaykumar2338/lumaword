@@ -47,6 +47,24 @@ class ProcessSermonTest extends TestCase
         $this->assertDatabaseHas('sermon_notes', ['sermon_id' => $sermon->id, 'ai_model' => config('services.openai.model')]);
     }
 
+    public function test_queued_provider_caption_is_not_sent_to_analyzer_when_policy_gate_is_closed(): void
+    {
+        config(['services.youtube.caption_ai_processing_enabled' => false]);
+        $sermon = Sermon::factory()->create([
+            'transcript_source' => TranscriptSource::Provider,
+            'processing_status' => SermonProcessingStatus::Queued,
+        ]);
+        $analyzer = $this->mock(SermonAnalyzer::class);
+        $analyzer->shouldNotReceive('analyze');
+        $transcriber = $this->mock(MediaTranscriber::class);
+        $transcriber->shouldNotReceive('transcribe');
+
+        (new ProcessSermon($sermon->id))->handle($analyzer, $transcriber, app(AiUsageService::class));
+
+        $this->assertSame(SermonProcessingStatus::TranscriptReady, $sermon->refresh()->processing_status);
+        $this->assertStringContainsString('paused pending policy review', $sermon->processing_error);
+    }
+
     public function test_upload_is_transcribed_privately_deleted_and_analyzed(): void
     {
         Storage::fake('local');

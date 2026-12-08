@@ -13,6 +13,7 @@ use App\Services\AiUsageService;
 use App\Services\BibleReaderService;
 use App\Services\DailyDevotional;
 use App\Services\ScriptureCatalog;
+use App\TranscriptSource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -54,6 +55,7 @@ class DevotionalController extends Controller
         $sermon = $sermonId === null
             ? null
             : $request->user()->sermons()->findOrFail($sermonId);
+        $this->ensureCaptionAiProcessingAllowed($sermon);
         $idempotencyKey = $request->header('Idempotency-Key') ?: (string) Str::uuid();
         $reservation = $usage->reserve($request->user(), 'devotional', $idempotencyKey);
 
@@ -100,6 +102,7 @@ class DevotionalController extends Controller
         AiUsageService $usage,
     ): JsonResponse {
         Gate::authorize('view', $sermon);
+        $this->ensureCaptionAiProcessingAllowed($sermon);
         $sermon->loadMissing('notes');
 
         if ($sermon->processing_status !== SermonProcessingStatus::Completed || blank($sermon->transcript) || ! $sermon->notes) {
@@ -158,6 +161,16 @@ class DevotionalController extends Controller
                 ->setStatusCode(201);
         } finally {
             $lock->release();
+        }
+    }
+
+    private function ensureCaptionAiProcessingAllowed(?Sermon $sermon): void
+    {
+        if ($sermon?->transcript_source === TranscriptSource::Provider
+            && ! config('services.youtube.caption_ai_processing_enabled')) {
+            throw ValidationException::withMessages([
+                'sermon' => 'AI devotionals from retrieved YouTube captions are paused pending policy review.',
+            ]);
         }
     }
 

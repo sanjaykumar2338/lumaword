@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Contracts\SermonQuestionAnswerer;
 use App\Models\Sermon;
 use App\Models\SermonMessage;
+use App\TranscriptSource;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
@@ -17,6 +18,11 @@ class OpenAiSermonQuestionAnswerer implements SermonQuestionAnswerer
 
     public function answer(Sermon $sermon, string $question, Collection $recentMessages, string $requestId): array
     {
+        if ($sermon->transcript_source === TranscriptSource::Provider
+            && ! config('services.youtube.caption_ai_processing_enabled')) {
+            throw new RuntimeException('AI questions about retrieved YouTube captions are paused pending policy review.');
+        }
+
         if (blank($sermon->transcript)) {
             throw new RuntimeException('A transcript is required before asking a sermon question.');
         }

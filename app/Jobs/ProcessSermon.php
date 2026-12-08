@@ -90,6 +90,22 @@ class ProcessSermon implements ShouldBeUnique, ShouldQueue
                     throw new RuntimeException('The transcript exceeds the configured processing limit.');
                 }
 
+                if ($sermon->transcript_source === TranscriptSource::Provider
+                    && ! config('services.youtube.caption_ai_processing_enabled')) {
+                    $sermon->update([
+                        'processing_status' => SermonProcessingStatus::TranscriptReady,
+                        'processing_error' => 'AI processing of retrieved YouTube captions is paused pending policy review.',
+                    ]);
+                    if ($this->usageReservationId !== null) {
+                        $reservation = AiUsageReservation::query()->find($this->usageReservationId);
+                        if ($reservation !== null) {
+                            $usage->release($reservation);
+                        }
+                    }
+
+                    return;
+                }
+
                 $sermon->update(['processing_status' => SermonProcessingStatus::Analyzing]);
                 $result = $analyzer->analyze($sermon);
                 $notes = $result['notes'];

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Contracts\DevotionalGenerator;
 use App\Models\Sermon;
+use App\TranscriptSource;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -13,6 +14,11 @@ class OpenAiDevotionalGenerator implements DevotionalGenerator
 {
     public function generate(array $scripture, ?Sermon $sermon = null): array
     {
+        if ($sermon?->transcript_source === TranscriptSource::Provider
+            && ! config('services.youtube.caption_ai_processing_enabled')) {
+            throw new RuntimeException('AI devotionals from retrieved YouTube captions are paused pending policy review.');
+        }
+
         $response = $this->client()->post('/responses', [
             'model' => config('services.openai.model'),
             'store' => false,

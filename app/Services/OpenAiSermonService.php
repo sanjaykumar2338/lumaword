@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Contracts\MediaTranscriber;
 use App\Contracts\SermonAnalyzer;
 use App\Models\Sermon;
+use App\TranscriptSource;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -16,6 +17,11 @@ class OpenAiSermonService implements MediaTranscriber, SermonAnalyzer
 
     public function analyze(Sermon $sermon): array
     {
+        if ($sermon->transcript_source === TranscriptSource::Provider
+            && ! config('services.youtube.caption_ai_processing_enabled')) {
+            throw new RuntimeException('AI processing of retrieved YouTube captions is paused pending policy review.');
+        }
+
         if (! is_string($sermon->transcript) || $sermon->transcript === '') {
             throw new RuntimeException('A transcript is required before sermon analysis.');
         }
