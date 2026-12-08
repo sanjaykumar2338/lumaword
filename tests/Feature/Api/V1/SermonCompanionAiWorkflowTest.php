@@ -6,6 +6,7 @@ use App\Jobs\GenerateSermonCompanionDevotional;
 use App\Jobs\GenerateSermonCompanionRecap;
 use App\Models\AiUsageReservation;
 use App\Models\User;
+use App\Services\SermonCompanionScriptureService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -14,6 +15,23 @@ use Tests\TestCase;
 class SermonCompanionAiWorkflowTest extends TestCase
 {
     use LazilyRefreshDatabase;
+
+    public function test_note_only_companion_uses_verified_local_scripture_suggestions(): void
+    {
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create([
+            'title' => 'Shepherding hope',
+            'status' => 'ready',
+            'confirmed_notes' => 'The Lord is my shepherd. He leads me beside still waters.',
+        ]);
+
+        $scriptures = app(SermonCompanionScriptureService::class)->forCompanion($companion);
+
+        $this->assertNotEmpty($scriptures);
+        $this->assertSame('WEB', $scriptures[0]['translation']);
+        $this->assertStringContainsString('Psalms 23:', $scriptures[0]['reference']);
+        $this->assertNotEmpty($scriptures[0]['text']);
+    }
 
     public function test_recap_queues_and_persists_openai_recap_and_verified_memory_card(): void
     {
@@ -94,6 +112,48 @@ class SermonCompanionAiWorkflowTest extends TestCase
         $companion = $user->sermonCompanions()->create(['title' => 'Invalid', 'status' => 'ready', 'scripture_references' => ['NotABook 99:99']]);
         $this->actingAs($user)->postJson("/api/v1/sermon-companions/{$companion->id}/devotional-plans", ['days_count' => 7])->assertUnprocessable()->assertJsonValidationErrors('scripture_references');
         Queue::assertNothingPushed();
+    }
+
+    public function test_recap_rejects_note_without_verifiable_scripture_before_reserving_ai(): void
+    {
+        Queue::fake();
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Unverifiable', 'status' => 'ready', 'confirmed_notes' => 'A completely ordinary note without a biblical theme.', 'scripture_references' => ['NotABook 99:99']]);
+
+        $this->actingAs($user)
+            ->postJson("/api/v1/sermon-companions/{$companion->id}/recap")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('scripture_references');
+
+        Queue::assertNothingPushed();
+        $this->assertDatabaseCount('ai_usage_reservations', 0);
+    }
+
+    public function test_recap_validation_failure_marks_job_failed_and_releases_reservation(): void
+    {
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Unverifiable', 'status' => 'ready', 'scripture_references' => ['NotABook 99:99']]);
+        $reservation = AiUsageReservation::factory()->for($user)->create(['feature' => 'sermon_companion', 'idempotency_key' => 'recap-invalid']);
+
+        (new GenerateSermonCompanionRecap($companion->id, $reservation->id))->handle(app('App\Services\OpenAiSermonCompanionGenerator'), app(SermonCompanionScriptureService::class), app('App\Services\AiUsageService'));
+
+        $this->assertSame('failed', $companion->refresh()->status);
+        $this->assertStringContainsString('No supplied Scripture references could be verified', (string) $companion->processing_error);
+        $this->assertSame('released', $reservation->refresh()->status);
+    }
+
+    public function test_devotional_validation_failure_marks_plan_failed_and_releases_reservation(): void
+    {
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Unverifiable', 'status' => 'ready', 'scripture_references' => ['NotABook 99:99']]);
+        $plan = $companion->devotionalPlans()->create(['user_id' => $user->id, 'days_count' => 5, 'status' => 'queued']);
+        $reservation = AiUsageReservation::factory()->for($user)->create(['feature' => 'sermon_companion', 'idempotency_key' => 'devotional-invalid']);
+
+        (new GenerateSermonCompanionDevotional($plan->id, $reservation->id))->handle(app('App\Services\OpenAiSermonCompanionGenerator'), app(SermonCompanionScriptureService::class), app('App\Services\AiUsageService'));
+
+        $this->assertSame('failed', $plan->refresh()->status);
+        $this->assertStringContainsString('No supplied Scripture references could be verified', (string) $plan->processing_error);
+        $this->assertSame('released', $reservation->refresh()->status);
     }
 
     /** @param array<string, mixed> $content */

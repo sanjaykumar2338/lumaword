@@ -9,6 +9,7 @@ use App\Http\Resources\V1\SermonCompanionResource;
 use App\Jobs\GenerateSermonCompanionRecap;
 use App\Models\SermonCompanion;
 use App\Services\AiUsageService;
+use App\Services\SermonCompanionScriptureService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -53,12 +54,13 @@ class SermonCompanionController extends Controller
         return new SermonCompanionResource($sermonCompanion->refresh()->load('attachments'));
     }
 
-    public function recap(Request $request, SermonCompanion $sermonCompanion, AiUsageService $usage): JsonResponse
+    public function recap(Request $request, SermonCompanion $sermonCompanion, SermonCompanionScriptureService $scriptures, AiUsageService $usage): JsonResponse
     {
         abort_unless($sermonCompanion->user_id === $request->user()->id, 403);
         if ($sermonCompanion->status === 'generating_recap') {
             return (new SermonCompanionResource($sermonCompanion))->response()->setStatusCode(202);
         }
+        $scriptures->forCompanion($sermonCompanion);
         $idempotencyKey = $request->header('Idempotency-Key') ?: 'companion:'.$sermonCompanion->id.':'.config('sermon_companion.ai.prompt_version');
         $reservation = $usage->reserve($request->user(), 'sermon_companion', $idempotencyKey);
         $sermonCompanion->update(['status' => 'generating_recap', 'processing_error' => null]);

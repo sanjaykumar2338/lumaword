@@ -12,6 +12,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class GenerateSermonCompanionRecap implements ShouldBeUnique, ShouldQueue
@@ -71,6 +72,14 @@ class GenerateSermonCompanionRecap implements ShouldBeUnique, ShouldQueue
                 }
             });
             $usage->complete(AiUsageReservation::query()->findOrFail($this->usageReservationId), (array) ($recap['_usage'] ?? []));
+        } catch (ValidationException $exception) {
+            $message = (string) (collect($exception->errors())->flatten()->first() ?? $exception->getMessage());
+            $companion->update(['status' => 'failed', 'processing_error' => $message]);
+            $reservation = AiUsageReservation::query()->find($this->usageReservationId);
+            if ($reservation !== null) {
+                $usage->release($reservation);
+            }
+            Log::warning('Sermon Companion recap validation failed.', ['companion_id' => $this->companionId, 'message' => $message]);
         } catch (Throwable $exception) {
             $companion->update(['status' => 'failed', 'processing_error' => 'Recap generation failed. Please retry.']);
             throw $exception;

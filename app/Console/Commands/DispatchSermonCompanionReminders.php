@@ -27,7 +27,7 @@ class DispatchSermonCompanionReminders extends Command
             return self::SUCCESS;
         }
         $queued = 0;
-        SermonCompanionDevotionalPlan::query()->where('status', 'completed')->with(['companion', 'progress', 'companion.user.notificationPreference', 'companion.user.pushSubscriptions', 'companion.user.deviceTokens'])->chunkById(100, function ($plans) use (&$queued): void {
+        SermonCompanionDevotionalPlan::query()->where('status', 'completed')->with(['companion', 'progress', 'companion.user.notificationPreference', 'companion.user.pushSubscriptions', 'companion.user.deviceTokens'])->chunkById(100, function ($plans) use (&$queued, $hasWebPush): void {
             foreach ($plans as $plan) {
                 $user = $plan->companion->user;
                 $timezone = $user->notificationPreference?->timezone ?? 'UTC';
@@ -37,6 +37,11 @@ class DispatchSermonCompanionReminders extends Command
                     continue;
                 }
                 $completed = (array) ($plan->progress?->completed_days ?? []);
+                $hasDeliveryTarget = (config('services.firebase.enabled') && $user->deviceTokens->isNotEmpty())
+                    || ($hasWebPush && $user->pushSubscriptions->isNotEmpty());
+                if (! $hasDeliveryTarget) {
+                    continue;
+                }
                 if (($user->notificationPreference?->sermon_companion_reminders ?? true) && count($completed) < $plan->days_count && ! in_array($plan->progress?->current_day, $completed, true)) {
                     $delivery = $this->delivery($plan, 'daily', $localNow->toDateString(), $user->id);
                     if ($delivery->wasRecentlyCreated) {

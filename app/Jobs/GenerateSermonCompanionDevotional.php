@@ -13,6 +13,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class GenerateSermonCompanionDevotional implements ShouldBeUnique, ShouldQueue
@@ -59,6 +60,14 @@ class GenerateSermonCompanionDevotional implements ShouldBeUnique, ShouldQueue
                 SermonCompanionProgress::updateOrCreate(['sermon_companion_devotional_plan_id' => $plan->id], ['user_id' => $plan->user_id, 'current_day' => 1, 'completed_days' => [], 'completion_percentage' => 0, 'last_activity_at' => now()]);
             });
             $usage->complete(AiUsageReservation::query()->findOrFail($this->usageReservationId), (array) ($generated['_usage'] ?? []));
+        } catch (ValidationException $exception) {
+            $message = (string) (collect($exception->errors())->flatten()->first() ?? $exception->getMessage());
+            $plan->update(['status' => 'failed', 'processing_error' => $message]);
+            $reservation = AiUsageReservation::query()->find($this->usageReservationId);
+            if ($reservation !== null) {
+                $usage->release($reservation);
+            }
+            Log::warning('Sermon Companion devotional validation failed.', ['plan_id' => $this->planId, 'message' => $message]);
         } catch (Throwable $exception) {
             $plan->update(['status' => 'failed', 'processing_error' => 'Devotional generation failed. Please retry.']);
             throw $exception;
