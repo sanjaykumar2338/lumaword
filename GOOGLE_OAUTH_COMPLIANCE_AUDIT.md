@@ -50,6 +50,10 @@ Scope: repository review of the Laravel YouTube OAuth/caption integration. Produ
 Targeted PHPUnit suite: `20 tests, 122 assertions` passed:
 
 `PublicLegalPagesTest`, `YoutubeConnectionControllerTest`, `MobileYoutubeConnectionTest`, and `MaintainYoutubeDataTest`.
+
+### Correction after deployment review
+
+The earlier PASS for maintenance was based on uncommitted working-tree files. `eef1d3e` contained the audit but did not contain `MaintainYoutubeData.php`, `YoutubeDataLifecycle.php`, or the `routes/console.php` schedule entry; therefore production did not have the command or schedule. This audit is corrected by the follow-up commit that includes those files and regression coverage. The repository result is verified locally; production execution still requires a post-deployment `artisan list` and `schedule:list` check.
 ## Policy references
 
 - [YouTube API Services Developer Policies](https://developers.google.com/youtube/terms/developer-policies)

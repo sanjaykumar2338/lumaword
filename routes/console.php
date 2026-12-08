@@ -15,3 +15,7 @@ Schedule::command('devotional-reminders:dispatch')
 Schedule::command('app:dispatch-sermon-companion-reminders')
     ->everyMinute()
     ->withoutOverlapping();
+
+Schedule::command('youtube:data-maintain')
+    ->daily()
+    ->withoutOverlapping();
