@@ -32,6 +32,7 @@ class YoutubeConnectionControllerTest extends TestCase
         $response
             ->assertOk()
             ->assertJsonPath('configured', true)
+            ->assertJsonPath('caption_ai_processing_enabled', false)
             ->assertJsonPath('connected', true)
             ->assertJsonPath('channel.title', 'Grace Church')
             ->assertJsonMissingPath('access_token')
@@ -47,13 +48,28 @@ class YoutubeConnectionControllerTest extends TestCase
         ]);
         $user = User::factory()->create();
 
-        $response = $this->actingAs($user)->postJson('/api/v1/youtube/connection');
+        $response = $this->actingAs($user)->postJson('/api/v1/youtube/connection', ['privacy_policy_accepted' => true]);
 
         $response->assertOk()->assertSessionHas('youtube_oauth_state');
         $authorizationUrl = $response->json('authorization_url');
         $this->assertStringStartsWith('https://accounts.google.com/o/oauth2/v2/auth?', $authorizationUrl);
         $this->assertStringContainsString(rawurlencode(YoutubeApiClient::SCOPE), $authorizationUrl);
         $this->assertStringContainsString('prompt=select_account%20consent', $authorizationUrl);
+        $this->assertNotNull($user->refresh()->youtube_privacy_accepted_at);
+    }
+
+    public function test_connection_start_requires_privacy_policy_consent_before_contacting_google(): void
+    {
+        Http::preventStrayRequests();
+        config(['services.youtube.client_id' => 'client-id', 'services.youtube.client_secret' => 'client-secret']);
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->postJson('/api/v1/youtube/connection')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['privacy_policy_accepted']);
+
+        $this->assertNull($user->refresh()->youtube_privacy_accepted_at);
+        Http::assertNothingSent();
     }
 
     public function test_callback_stores_encrypted_tokens_for_the_authorized_channel(): void
@@ -135,7 +151,7 @@ class YoutubeConnectionControllerTest extends TestCase
         Http::fake(['https://oauth2.googleapis.com/revoke' => Http::response('', 200)]);
         $user = User::factory()->create();
         $otherUser = User::factory()->create();
-        YoutubeConnection::factory()->for($user)->create();
+        YoutubeConnection::factory()->for($user)->create(['refresh_token' => 'disconnect-refresh-token']);
         $otherConnection = YoutubeConnection::factory()->for($otherUser)->create();
         $providerSermon = Sermon::factory()->for($user)->create(['transcript_source' => TranscriptSource::Provider]);
         $pastedSermon = Sermon::factory()->for($user)->create();
@@ -147,6 +163,35 @@ class YoutubeConnectionControllerTest extends TestCase
         $this->assertModelExists($otherConnection);
         $this->assertModelMissing($providerSermon);
         $this->assertModelExists($pastedSermon);
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://oauth2.googleapis.com/revoke'
+            && $request['token'] === 'disconnect-refresh-token');
+        Http::assertSentCount(1);
+    }
+
+    public function test_disconnect_cleans_up_legacy_caption_data_without_a_connection(): void
+    {
+        Http::preventStrayRequests();
+        $user = User::factory()->create();
+        $providerSermon = Sermon::factory()->for($user)->create(['transcript_source' => TranscriptSource::Provider]);
+
+        $this->actingAs($user)->deleteJson('/api/v1/youtube/connection')->assertOk();
+
+        $this->assertModelMissing($providerSermon);
+        Http::assertNothingSent();
+    }
+
+    public function test_failed_google_revocation_keeps_tokens_and_caption_data(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake(['https://oauth2.googleapis.com/revoke' => Http::response(['error' => 'server_error'], 503)]);
+        $user = User::factory()->create();
+        $connection = YoutubeConnection::factory()->for($user)->create();
+        $providerSermon = Sermon::factory()->for($user)->create(['transcript_source' => TranscriptSource::Provider]);
+
+        $this->actingAs($user)->deleteJson('/api/v1/youtube/connection')->assertServerError();
+
+        $this->assertModelExists($connection);
+        $this->assertModelExists($providerSermon);
         Http::assertSentCount(1);
     }
 }

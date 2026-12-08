@@ -21,6 +21,7 @@ export function SermonSubmissionForm({ compact = false }: { compact?: boolean })
     const [submitting, setSubmitting] = useState(false);
     const [youtubeConnection, setYoutubeConnection] = useState<YoutubeConnectionStatus | null>(null);
     const [connectingYoutube, setConnectingYoutube] = useState(false);
+    const [privacyPolicyAccepted, setPrivacyPolicyAccepted] = useState(false);
     const navigate = useNavigate();
     const isYoutubeLink = /^(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//i.test(sourceUrl);
 
@@ -35,7 +36,10 @@ export function SermonSubmissionForm({ compact = false }: { compact?: boolean })
         setError('');
 
         try {
-            const response = await apiRequest<{ authorization_url: string }>('/api/v1/youtube/connection', { method: 'POST' });
+            const response = await apiRequest<{ authorization_url: string }>('/api/v1/youtube/connection', {
+                method: 'POST',
+                body: JSON.stringify({ privacy_policy_accepted: privacyPolicyAccepted }),
+            });
             window.location.assign(response.authorization_url);
         } catch (caught) {
             setError(caught instanceof ApiError ? caught.message : 'YouTube could not be connected. Please try again.');
@@ -114,12 +118,15 @@ export function SermonSubmissionForm({ compact = false }: { compact?: boolean })
                         </label>
                         {isYoutubeLink && youtubeConnection?.connected ? (
                             <div className="rounded-xl border border-lime-300 bg-lime-50 px-4 py-3 text-xs leading-5 text-moss">
-                                <strong>{youtubeConnection.channel?.title}</strong> is connected. If this channel owns the video and YouTube provides a downloadable caption, Luma will retrieve it and create notes automatically.
+                                <strong>{youtubeConnection.channel?.title}</strong> is connected. If this channel owns the video and YouTube provides a downloadable caption, LUMA will retrieve it. {youtubeConnection.caption_ai_processing_enabled ? 'LUMA can then create study notes.' : 'AI study notes from retrieved captions are paused pending policy review; you can still provide your own authorized transcript or media.'}
                             </div>
                         ) : isYoutubeLink && youtubeConnection?.configured ? (
                             <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-950 sm:flex-row sm:items-center sm:justify-between">
                                 <span>Automatic captions require the YouTube channel that owns this video.</span>
-                                <button type="button" onClick={connectYoutube} disabled={connectingYoutube} className="shrink-0 rounded-full bg-ink px-4 py-2 font-semibold text-white disabled:opacity-60">{connectingYoutube ? 'Connecting...' : 'Connect your channel'}</button>
+                                <div className="grid shrink-0 gap-3 sm:max-w-sm">
+                                    <label className="flex items-start gap-2 font-normal text-stone-700"><input type="checkbox" checked={privacyPolicyAccepted} onChange={(event) => setPrivacyPolicyAccepted(event.target.checked)} className="mt-0.5 size-4 accent-moss" /><span>I have read the <a href="/privacy" target="_blank" rel="noreferrer" className="font-semibold underline">Privacy Policy</a> and agree to LUMA's handling of Google/YouTube data described there.</span></label>
+                                    <button type="button" onClick={connectYoutube} disabled={connectingYoutube || !privacyPolicyAccepted} className="rounded-full bg-ink px-4 py-2 font-semibold text-white disabled:opacity-60">{connectingYoutube ? 'Connecting...' : 'Connect your channel'}</button>
+                                </div>
                             </div>
                         ) : (
                             <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-950">The link will stay attached to the sermon. If an authorized caption cannot be retrieved, you can paste a transcript or upload audio or video you are allowed to use.</p>

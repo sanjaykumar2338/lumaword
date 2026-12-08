@@ -34,6 +34,7 @@ class User extends Authenticatable
             'is_admin' => 'boolean',
             'trial_ends_at' => 'datetime',
             'manual_premium_until' => 'datetime',
+            'youtube_privacy_accepted_at' => 'datetime',
         ];
     }
 

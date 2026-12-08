@@ -16,7 +16,12 @@ class PublicLegalPagesTest extends TestCase
             ->assertSee('Account Deletion')
             ->assertSee('YouTube and Google data')
             ->assertSee('Google OAuth');
-        $this->get('/privacy')->assertOk()->assertSee('Google API Services User Data Policy')->assertSee('OpenAI')->assertSee('Account Deletion');
+        $this->get('/privacy')->assertOk()
+            ->assertSee('Google API Services User Data Policy')
+            ->assertSee('Google Privacy Policy')
+            ->assertSee('Before LUMA starts Google authorization')
+            ->assertSee('OpenAI')
+            ->assertSee('Account Deletion');
         $this->get('/terms')->assertOk()->assertSee('Terms of Service')->assertSee('copyright')->assertSee('YouTube Terms of Service');
         $this->get('/account-deletion')->assertOk()->assertSee('Delete your account in LUMA')->assertSee('current password');
         $this->get('/support')->assertOk()->assertSee('Support')->assertSee('mailto:support@lumaword.app');
