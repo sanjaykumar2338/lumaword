@@ -99,6 +99,7 @@ export type SermonProcessingStatus = 'submitted' | 'awaiting_transcript' | 'retr
 
 export type YoutubeConnectionStatus = {
     configured: boolean;
+    caption_ai_processing_enabled: boolean;
     connected: boolean;
     channel: { id: string; title: string } | null;
 };

@@ -136,6 +136,49 @@ class YoutubeApiClient
         throw new YoutubeAuthorizationException('Google access could not be revoked. Please try again or revoke LUMA in your Google account settings.');
     }
 
+    public function authorizationIsValid(YoutubeConnection $connection): bool
+    {
+        if (blank($connection->refresh_token)) {
+            return false;
+        }
+
+        $response = Http::asForm()
+            ->acceptJson()
+            ->connectTimeout((int) config('services.youtube.connect_timeout'))
+            ->timeout((int) config('services.youtube.timeout'))
+            ->post('https://oauth2.googleapis.com/token', [
+                'client_id' => config('services.youtube.client_id'),
+                'client_secret' => config('services.youtube.client_secret'),
+                'refresh_token' => $connection->refresh_token,
+                'grant_type' => 'refresh_token',
+            ]);
+
+        if ($response->badRequest() && $response->json('error') === 'invalid_grant') {
+            return false;
+        }
+
+        if (! $response->successful()) {
+            $this->logGoogleFailure('oauth_reconfirm', $response);
+            throw new YoutubeAuthorizationException('YouTube authorization could not be reconfirmed.');
+        }
+
+        $payload = $this->tokenPayload($response);
+        $scopes = $payload['scope'] !== '' ? preg_split('/\s+/', trim($payload['scope'])) : $connection->scopes;
+
+        if (! in_array(self::SCOPE, $scopes ?: [], true)) {
+            return false;
+        }
+
+        $connection->update([
+            'access_token' => $payload['access_token'],
+            'refresh_token' => $payload['refresh_token'] ?: $connection->refresh_token,
+            'token_expires_at' => now()->addSeconds($payload['expires_in']),
+            'scopes' => $scopes,
+        ]);
+
+        return true;
+    }
+
     private function authorizedGet(YoutubeConnection $connection, string $path, array $query, bool $captionDownload = false): Response
     {
         $response = $this->apiRequest($this->accessToken($connection))->get($path, $query);

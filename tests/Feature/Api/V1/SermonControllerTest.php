@@ -4,8 +4,10 @@ namespace Tests\Feature\Api\V1;
 
 use App\Jobs\FetchYoutubeTranscript;
 use App\Jobs\ProcessSermon;
+use App\Models\Devotional;
 use App\Models\Sermon;
 use App\Models\SermonConversation;
+use App\Models\SermonMessage;
 use App\Models\SermonNote;
 use App\Models\User;
 use App\Models\YoutubeConnection;
@@ -329,14 +331,39 @@ class SermonControllerTest extends TestCase
 
     public function test_owner_can_delete_sermon_and_notes(): void
     {
+        Storage::fake('local');
         $user = User::factory()->create();
-        $sermon = Sermon::factory()->for($user)->create();
+        $path = 'sermons/'.$user->id.'/media/failed.wav';
+        Storage::disk('local')->put($path, 'audio');
+        $sermon = Sermon::factory()->for($user)->failed()->create(['media_path' => $path]);
         SermonNote::factory()->for($sermon)->create();
+        $conversation = SermonConversation::factory()->for($user)->for($sermon)->create();
+        SermonMessage::factory()->for($conversation, 'conversation')->create();
+        Devotional::factory()->for($user)->create(['sermon_id' => $sermon->id]);
 
         $this->actingAs($user)->deleteJson("/api/v1/sermons/{$sermon->id}")->assertNoContent();
 
         $this->assertDatabaseCount('sermons', 0);
         $this->assertDatabaseCount('sermon_notes', 0);
+        $this->assertDatabaseCount('sermon_conversations', 0);
+        $this->assertDatabaseCount('sermon_messages', 0);
+        $this->assertDatabaseCount('devotionals', 0);
+        Storage::disk('local')->assertMissing($path);
+    }
+
+    public function test_another_user_cannot_delete_sermon_or_media(): void
+    {
+        Storage::fake('local');
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $path = 'sermons/demo/media/owned.wav';
+        Storage::disk('local')->put($path, 'audio');
+        $sermon = Sermon::factory()->for($owner)->create(['media_path' => $path]);
+
+        $this->actingAs($other)->deleteJson("/api/v1/sermons/{$sermon->id}")->assertForbidden();
+
+        $this->assertDatabaseHas('sermons', ['id' => $sermon->id]);
+        Storage::disk('local')->assertExists($path);
     }
 
     public function test_sixth_processing_request_returns_429(): void

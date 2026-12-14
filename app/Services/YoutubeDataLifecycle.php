@@ -5,14 +5,16 @@ namespace App\Services;
 use App\Models\Sermon;
 use App\Models\User;
 use App\Models\YoutubeConnection;
+use App\SermonDeletionService;
 use App\SermonProcessingStatus;
 use App\TranscriptSource;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 class YoutubeDataLifecycle
 {
+    public function __construct(private readonly SermonDeletionService $deletion) {}
+
     public function forgetConnection(YoutubeConnection $connection): void
     {
         DB::transaction(function () use ($connection): void {
@@ -85,13 +87,7 @@ class YoutubeDataLifecycle
 
     private function deleteProviderSermon(Sermon $sermon): void
     {
-        $mediaPath = $sermon->media_path;
-        $sermon->devotionals()->delete();
-        $sermon->delete();
-
-        if (is_string($mediaPath)) {
-            Storage::disk('local')->delete($mediaPath);
-        }
+        $this->deletion->delete($sermon);
     }
 
     private function deleteUserCaptionStudies(User $user): void

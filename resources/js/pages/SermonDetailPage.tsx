@@ -91,6 +91,7 @@ export function SermonDetailPage() {
 
     const notes = sermon.notes;
     const needsTranscript = !sermon.has_transcript && ['awaiting_transcript', 'failed'].includes(sermon.processing_status);
+    const providerAiPaused = sermon.transcript_source === 'provider' && youtubeConnection?.caption_ai_processing_enabled === false;
 
     return (
         <AppShell>
@@ -122,7 +123,7 @@ export function SermonDetailPage() {
                     </form>
                 </section>
             )}
-            {['failed', 'transcript_ready'].includes(sermon.processing_status) && sermon.processing_error && sermon.has_transcript && <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50 p-5 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-red-900">{sermon.processing_error}</p><button type="button" disabled={working} onClick={process} className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white">Retry processing</button></div>}
+            {['failed', 'transcript_ready'].includes(sermon.processing_status) && sermon.processing_error && sermon.has_transcript && <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50 p-5 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-red-900">{sermon.processing_error}</p>{!providerAiPaused && <button type="button" disabled={working} onClick={process} className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white">Retry processing</button>}</div>}
 
             {activeStatuses.includes(sermon.processing_status) && <section className="mt-6 rounded-2xl bg-ink p-6 text-white"><p className="text-xs font-bold uppercase tracking-[0.2em] text-acid">Working in the background</p><h2 className="mt-2 text-xl font-semibold">You can safely leave this page.</h2><p className="mt-2 text-sm leading-6 text-stone-400">Luma will keep processing and this page checks for updates automatically.</p></section>}
 
@@ -131,6 +132,7 @@ export function SermonDetailPage() {
             <div className="mt-8 grid gap-6 xl:grid-cols-[0.85fr_1.15fr]">
                 <section className="rounded-[1.75rem] border border-black/10 bg-paper p-6 sm:p-8">
                     <div className="flex items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.2em] text-moss">Source text</p><h2 className="mt-2 text-2xl font-semibold">Transcript</h2></div>{sermon.has_transcript && !editingTranscript && <button type="button" onClick={() => setEditingTranscript(true)} className="text-sm font-semibold text-moss hover:underline">Edit</button>}</div>
+                    {sermon.transcript_source === 'provider' && <p className="mt-3 text-xs leading-5 text-stone-600">This caption came from YouTube. Edits remain linked to that source and are deleted with the caption study before 30 days or when YouTube access ends.</p>}
 
                     {(editingTranscript || !sermon.has_transcript) ? (
                         <form onSubmit={saveTranscript} className="mt-5"><textarea required minLength={200} value={transcript} onChange={(event) => setTranscript(event.target.value)} rows={18} placeholder="Paste an authorized sermon transcript here..." className="w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-sm leading-6 outline-none focus:border-moss" /><div className="mt-3 flex items-center justify-between gap-3"><span className="text-xs text-stone-500">{transcript.length.toLocaleString()} characters</span><div className="flex gap-2">{sermon.has_transcript && <button type="button" onClick={() => { setEditingTranscript(false); setTranscript(sermon.transcript ?? ''); }} className="rounded-full border border-stone-300 px-4 py-2 text-sm">Cancel</button>}<button disabled={working} className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white">Save & process</button></div></div></form>

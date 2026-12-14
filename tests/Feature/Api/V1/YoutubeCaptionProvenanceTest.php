@@ -15,7 +15,7 @@ class YoutubeCaptionProvenanceTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
-    public function test_editing_retrieved_caption_preserves_provenance_and_does_not_queue_ai(): void
+    public function test_supplied_transcript_replaces_retrieved_caption_and_queues_ai(): void
     {
         Queue::fake([ProcessSermon::class]);
         config(['services.youtube.caption_ai_processing_enabled' => false]);
@@ -31,12 +31,14 @@ class YoutubeCaptionProvenanceTest extends TestCase
         $this->actingAs($user)->postJson("/api/v1/sermons/{$sermon->id}/transcript", [
             'transcript' => str_repeat('Edited caption text. ', 20),
             'process' => true,
-        ])->assertOk()->assertJsonPath('data.transcript_source', 'provider');
+        ])->assertOk()
+            ->assertJsonPath('data.transcript_source', 'pasted')
+            ->assertJsonPath('message', 'Transcript saved and queued for processing.');
 
         $sermon->refresh();
-        $this->assertSame('caption-123', $sermon->provider_caption_id);
-        $this->assertSame($retrievedAt->toISOString(), $sermon->provider_retrieved_at->toISOString());
-        $this->assertSame(SermonProcessingStatus::TranscriptReady, $sermon->processing_status);
-        Queue::assertNotPushed(ProcessSermon::class);
+        $this->assertNull($sermon->provider_caption_id);
+        $this->assertNull($sermon->provider_retrieved_at);
+        $this->assertSame(SermonProcessingStatus::Queued, $sermon->processing_status);
+        Queue::assertPushed(ProcessSermon::class);
     }
 }

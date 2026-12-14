@@ -8,6 +8,7 @@ use App\Http\Requests\Api\V1\StoreSermonRequest;
 use App\Http\Requests\Api\V1\UpdateSermonRequest;
 use App\Http\Resources\V1\SermonResource;
 use App\Models\Sermon;
+use App\SermonDeletionService;
 use App\SermonProcessingStatus;
 use App\SermonSourceType;
 use App\Services\SermonProcessingDispatcher;
@@ -19,7 +20,6 @@ use App\TranscriptSource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -150,15 +150,10 @@ class SermonController extends Controller
         return new SermonResource($sermon->load('notes'));
     }
 
-    public function destroy(Sermon $sermon): JsonResponse
+    public function destroy(Sermon $sermon, SermonDeletionService $deletion): JsonResponse
     {
         Gate::authorize('delete', $sermon);
-
-        if (is_string($sermon->media_path)) {
-            Storage::disk('local')->delete($sermon->media_path);
-        }
-
-        $sermon->delete();
+        $deletion->delete($sermon);
 
         return response()->json(status: 204);
     }
