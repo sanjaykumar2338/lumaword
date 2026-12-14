@@ -51,6 +51,21 @@ class SermonCompanionAiWorkflowTest extends TestCase
         $this->assertSame('completed', $reservation->refresh()->status);
     }
 
+    public function test_recap_requires_reviewing_extracted_attachment_text(): void
+    {
+        Queue::fake([GenerateSermonCompanionRecap::class]);
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Document notes', 'status' => 'awaiting_review']);
+        $companion->attachments()->create(['kind' => 'document', 'path' => 'notes.txt', 'original_name' => 'notes.txt', 'mime_type' => 'text/plain', 'size_bytes' => 20, 'status' => 'awaiting_review', 'extracted_text' => 'The Lord is my shepherd.']);
+
+        $this->actingAs($user)->postJson("/api/v1/sermon-companions/{$companion->id}/recap")
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.attachments.0', 'Review the extracted attachment text and save confirmed notes before generating companion content.');
+
+        Queue::assertNothingPushed();
+        $this->assertDatabaseCount('ai_usage_reservations', 0);
+    }
+
     public function test_devotional_job_generates_exactly_five_days_with_verified_bible_text(): void
     {
         config(['services.openai.key' => 'test-key']);

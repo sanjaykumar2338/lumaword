@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api\V1;
 
+use App\Jobs\ProcessSermonCompanionAttachment;
 use App\Models\SermonCompanion;
 use App\Models\SermonCompanionDevotionalDay;
 use App\Models\SermonCompanionProgress;
@@ -49,6 +50,54 @@ class SermonCompanionControllerTest extends TestCase
         $attachment = $companion->attachments()->sole();
         $this->assertDatabaseHas('sermon_companion_attachments', ['sermon_companion_id' => $companion->id, 'kind' => 'image', 'status' => 'queued']);
         Storage::disk('local')->assertExists($attachment->path);
+    }
+
+    public function test_document_upload_is_stored_privately_and_queued(): void
+    {
+        Queue::fake([ProcessSermonCompanionAttachment::class]);
+        Storage::fake('local');
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Document notes', 'status' => 'draft']);
+
+        $response = $this->actingAs($user)->post("/api/v1/sermon-companions/{$companion->id}/attachments", [
+            'kind' => 'document',
+            'file' => UploadedFile::fake()->create('notes.txt', 10, 'text/plain'),
+        ], ['Accept' => 'application/json']);
+
+        $response->assertOk()->assertJsonPath('data.attachments.0.kind', 'document');
+        $attachment = $companion->attachments()->sole();
+        $this->assertSame('queued', $attachment->status);
+        Storage::disk('local')->assertExists($attachment->path);
+        Queue::assertPushed(ProcessSermonCompanionAttachment::class, fn (ProcessSermonCompanionAttachment $job): bool => $job->attachmentId === $attachment->id);
+    }
+
+    public function test_legacy_document_upload_is_rejected(): void
+    {
+        Storage::fake('local');
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Legacy notes', 'status' => 'draft']);
+
+        $this->actingAs($user)->post("/api/v1/sermon-companions/{$companion->id}/attachments", [
+            'kind' => 'document',
+            'file' => UploadedFile::fake()->create('notes.doc', 10, 'application/msword'),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('file');
+
+        $this->assertDatabaseCount('sermon_companion_attachments', 0);
+    }
+
+    public function test_other_user_cannot_upload_a_companion_attachment(): void
+    {
+        Storage::fake('local');
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $companion = $owner->sermonCompanions()->create(['title' => 'Private notes', 'status' => 'draft']);
+
+        $this->actingAs($other)->post("/api/v1/sermon-companions/{$companion->id}/attachments", [
+            'kind' => 'document',
+            'file' => UploadedFile::fake()->create('notes.txt', 10, 'text/plain'),
+        ], ['Accept' => 'application/json'])->assertForbidden();
+
+        Storage::disk('local')->assertDirectoryEmpty('sermon-companions');
     }
 
     public function test_attachment_language_must_be_two_lowercase_letters_when_supplied(): void

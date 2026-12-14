@@ -11,6 +11,8 @@ use UnexpectedValueException;
 
 class SermonCompanionAttachmentProcessor
 {
+    public function __construct(private readonly SermonCompanionDocumentExtractor $documentExtractor) {}
+
     /** @return array{extracted_text: string, is_unclear: bool, language: ?string} */
     public function process(SermonCompanionAttachment $attachment): array
     {
@@ -18,7 +20,22 @@ class SermonCompanionAttachmentProcessor
             throw new RuntimeException('The private attachment is unavailable.');
         }
 
-        return $attachment->kind === 'image' ? $this->extractImageText($attachment) : $this->transcribeAudio($attachment);
+        return match ($attachment->kind) {
+            'image' => $this->extractImageText($attachment),
+            'audio' => $this->transcribeAudio($attachment),
+            'document' => $this->extractDocumentText($attachment),
+            default => throw new RuntimeException('The attachment type is not supported.'),
+        };
+    }
+
+    /** @return array{extracted_text: string, is_unclear: bool, language: ?string} */
+    private function extractDocumentText(SermonCompanionAttachment $attachment): array
+    {
+        return [
+            'extracted_text' => $this->documentExtractor->extract(Storage::disk('local')->get($attachment->path), $attachment->original_name),
+            'is_unclear' => false,
+            'language' => $attachment->language,
+        ];
     }
 
     /** @return array{extracted_text: string, is_unclear: bool, language: ?string} */

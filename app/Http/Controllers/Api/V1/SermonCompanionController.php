@@ -13,6 +13,7 @@ use App\Services\SermonCompanionScriptureService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Validation\ValidationException;
 
 class SermonCompanionController extends Controller
 {
@@ -57,6 +58,7 @@ class SermonCompanionController extends Controller
     public function recap(Request $request, SermonCompanion $sermonCompanion, SermonCompanionScriptureService $scriptures, AiUsageService $usage): JsonResponse
     {
         abort_unless($sermonCompanion->user_id === $request->user()->id, 403);
+        $this->ensureAttachmentReviewComplete($sermonCompanion);
         if ($sermonCompanion->status === 'generating_recap') {
             return (new SermonCompanionResource($sermonCompanion))->response()->setStatusCode(202);
         }
@@ -67,6 +69,16 @@ class SermonCompanionController extends Controller
         GenerateSermonCompanionRecap::dispatch($sermonCompanion->id, $reservation->id);
 
         return (new SermonCompanionResource($sermonCompanion->refresh()))->additional(['message' => 'Sunday in One Page recap queued for generation.'])->response()->setStatusCode(202);
+    }
+
+    private function ensureAttachmentReviewComplete(SermonCompanion $sermonCompanion): void
+    {
+        if (in_array($sermonCompanion->status, ['awaiting_review', 'extracting_notes'], true)
+            || $sermonCompanion->attachments()->whereIn('status', ['queued', 'processing', 'awaiting_review'])->exists()) {
+            throw ValidationException::withMessages([
+                'attachments' => 'Review the extracted attachment text and save confirmed notes before generating companion content.',
+            ]);
+        }
     }
 
     /**

@@ -39,6 +39,28 @@ Existing owner-authorized contracts are unchanged:
   sermon resource. It is safe to call while processing is active.
 - `DELETE /sermons/{id}` permanently deletes the sermon and returns `204`.
 
+## Sermon Companion attachments
+
+`POST /sermon-companions/{id}/attachments` accepts an authenticated multipart
+request with `kind` and `file`. `kind` is `image`, `audio`, or `document`.
+Document uploads support PDF, DOCX, and TXT files, subject to the configured
+`SERMON_COMPANION_MAX_UPLOAD_KB` limit. The response returns the private
+attachment metadata and queues extraction; the file is never public.
+
+When processing finishes, the attachment has `status: "awaiting_review"` and
+its `extracted_text` is returned by `GET /sermon-companions/{id}`. The mobile
+client should show that text for review, then save the approved content through
+`PATCH /sermon-companions/{id}` using `confirmed_notes`. Recap and devotional
+generation remain blocked until the extracted content is reviewed and saved.
+
+Use `POST /sermon-companions/{id}/recap` or
+`POST /sermon-companions/{id}/devotional-plans` only after review. Extraction
+failures return a safe attachment `processing_error`; retrying does not expose
+the private file. Legacy binary DOC and Apple Pages files are not accepted.
+Export them as PDF, DOCX, or TXT before uploading: this server has no reliable
+native legacy-DOC/Pages parser or office-conversion binary, and the backend
+does not invoke untrusted conversion commands.
+
 ## Mobile purchases and entitlements
 
 - `POST /mobile/purchases/verify` accepts `store` (`app_store` or `play_store`),

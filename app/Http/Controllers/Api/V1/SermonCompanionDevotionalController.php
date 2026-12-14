@@ -14,12 +14,19 @@ use App\Services\SermonCompanionScriptureService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Validation\ValidationException;
 
 class SermonCompanionDevotionalController extends Controller
 {
     public function store(Request $request, SermonCompanion $sermonCompanion, SermonCompanionScriptureService $scriptures, AiUsageService $usage): JsonResponse
     {
         abort_unless($sermonCompanion->user_id === $request->user()->id, 403);
+        if (in_array($sermonCompanion->status, ['awaiting_review', 'extracting_notes'], true)
+            || $sermonCompanion->attachments()->whereIn('status', ['queued', 'processing', 'awaiting_review'])->exists()) {
+            throw ValidationException::withMessages([
+                'attachments' => 'Review the extracted attachment text and save confirmed notes before generating companion content.',
+            ]);
+        }
         $days = $request->validate(['days_count' => ['required', 'in:5,7']])['days_count'];
         $plan = $sermonCompanion->devotionalPlans()->firstOrCreate(['days_count' => $days], ['user_id' => $request->user()->id, 'status' => 'queued']);
         if ($plan->status === 'completed') {

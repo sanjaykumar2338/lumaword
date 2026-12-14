@@ -34,8 +34,10 @@ class ProcessSermonCompanionAttachment implements ShouldQueue
             $attachment->update([...$result, 'status' => 'awaiting_review', 'processed_at' => now()]);
             $attachment->companion()->update(['status' => 'awaiting_review']);
         } catch (UnexpectedValueException $exception) {
-            $message = 'No speech was detected. Review the recording, then record again in a quieter place.';
-            $attachment->update(['status' => 'failed', 'is_unclear' => true, 'processing_error' => $message]);
+            $message = $attachment->kind === 'document'
+                ? $exception->getMessage()
+                : 'No speech was detected. Review the recording, then record again in a quieter place.';
+            $attachment->update(['status' => 'failed', 'is_unclear' => $attachment->kind !== 'document', 'processing_error' => $message]);
             $attachment->companion()->update(['status' => 'failed', 'processing_error' => $message]);
         } catch (\Throwable $exception) {
             $attachment->update(['status' => 'failed', 'processing_error' => 'Attachment processing failed. Please retry.']);
