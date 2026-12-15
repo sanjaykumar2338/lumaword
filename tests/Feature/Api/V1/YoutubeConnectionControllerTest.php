@@ -23,7 +23,11 @@ class YoutubeConnectionControllerTest extends TestCase
 
     public function test_connection_status_exposes_channel_but_not_tokens(): void
     {
-        config(['services.youtube.client_id' => 'client-id', 'services.youtube.client_secret' => 'client-secret']);
+        config([
+            'services.youtube.client_id' => 'client-id',
+            'services.youtube.client_secret' => 'client-secret',
+            'services.youtube.caption_ai_processing_enabled' => false,
+        ]);
         $user = User::factory()->create();
         YoutubeConnection::factory()->for($user)->create(['channel_title' => 'Grace Church']);
 

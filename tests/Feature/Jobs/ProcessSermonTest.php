@@ -65,6 +65,29 @@ class ProcessSermonTest extends TestCase
         $this->assertStringContainsString('paused pending policy review', $sermon->processing_error);
     }
 
+    public function test_authorized_provider_caption_is_analyzed_when_policy_gate_is_open(): void
+    {
+        config(['services.youtube.caption_ai_processing_enabled' => true]);
+        $sermon = Sermon::factory()->create([
+            'transcript' => str_repeat('The sermon teaches faithful prayer. ', 8),
+            'transcript_source' => TranscriptSource::Provider,
+            'processing_status' => SermonProcessingStatus::Queued,
+        ]);
+        $analysis = $this->analysisResult();
+        $analysis['notes']['scripture_references'] = ['John 3:16'];
+        $analyzer = $this->mock(SermonAnalyzer::class);
+        $analyzer->shouldReceive('analyze')->once()->andReturn($analysis);
+        $transcriber = $this->mock(MediaTranscriber::class);
+        $transcriber->shouldNotReceive('transcribe');
+
+        (new ProcessSermon($sermon->id))->handle($analyzer, $transcriber, app(AiUsageService::class));
+
+        $sermon->refresh();
+        $this->assertSame(SermonProcessingStatus::Completed, $sermon->processing_status);
+        $this->assertSame(['John 3:16'], $sermon->notes()->firstOrFail()->scripture_references);
+        $this->assertSame(['God remains faithful.'], $sermon->notes()->firstOrFail()->key_points);
+    }
+
     public function test_upload_is_transcribed_privately_deleted_and_analyzed(): void
     {
         Storage::fake('local');
