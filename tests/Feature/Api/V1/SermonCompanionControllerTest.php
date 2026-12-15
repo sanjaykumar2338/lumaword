@@ -80,11 +80,60 @@ class SermonCompanionControllerTest extends TestCase
 
         $response = $this->actingAs($user)->post("/api/v1/sermon-companions/{$companion->id}/attachments", [
             'kind' => 'document',
-            'file' => UploadedFile::fake()->create('notes.docx', 10, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+            'file' => UploadedFile::fake()->createWithContent('notes.docx', $this->docxPackage()),
         ], ['Accept' => 'application/json']);
 
         $response->assertOk()->assertJsonPath('data.attachments.0.original_name', 'notes.docx');
+        $attachment = $companion->attachments()->sole();
         $this->assertDatabaseHas('sermon_companion_attachments', ['sermon_companion_id' => $companion->id, 'kind' => 'document', 'original_name' => 'notes.docx', 'status' => 'queued']);
+    }
+
+    public function test_docx_upload_rejects_an_archive_missing_required_ooxml_entries(): void
+    {
+        Storage::fake('local');
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Invalid DOCX', 'status' => 'draft']);
+
+        $this->actingAs($user)->post("/api/v1/sermon-companions/{$companion->id}/attachments", [
+            'kind' => 'document',
+            'file' => UploadedFile::fake()->createWithContent('notes.docx', $this->zipPackage(['word/document.xml' => '<w:document/>'])),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('file');
+
+        $this->assertDatabaseCount('sermon_companion_attachments', 0);
+    }
+
+    public function test_docx_upload_rejects_archive_path_traversal(): void
+    {
+        Storage::fake('local');
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Malicious DOCX', 'status' => 'draft']);
+
+        $entries = $this->docxEntries();
+        $entries['../outside.txt'] = 'must not be accepted';
+
+        $this->actingAs($user)->post("/api/v1/sermon-companions/{$companion->id}/attachments", [
+            'kind' => 'document',
+            'file' => UploadedFile::fake()->createWithContent('notes.docx', $this->zipPackage($entries)),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('file');
+
+        $this->assertDatabaseCount('sermon_companion_attachments', 0);
+    }
+
+    public function test_docx_upload_preserves_the_configured_size_limit(): void
+    {
+        config(['sermon_companion.upload.max_kb' => 1]);
+        Storage::fake('local');
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Large DOCX', 'status' => 'draft']);
+        $entries = $this->docxEntries();
+        $entries['word/media/attachment.bin'] = random_bytes(2048);
+
+        $this->actingAs($user)->post("/api/v1/sermon-companions/{$companion->id}/attachments", [
+            'kind' => 'document',
+            'file' => UploadedFile::fake()->createWithContent('notes.docx', $this->zipPackage($entries)),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('file');
+
+        $this->assertDatabaseCount('sermon_companion_attachments', 0);
     }
 
     public function test_mobile_confirmation_marks_extracted_attachments_as_reviewed(): void
@@ -177,5 +226,37 @@ class SermonCompanionControllerTest extends TestCase
         $this->actingAs($other)->getJson("/api/v1/sermon-companion-plans/{$plan->id}/days")->assertForbidden();
         $this->actingAs($other)->postJson("/api/v1/sermon-companion-days/{$day->id}/complete")->assertForbidden();
         $this->assertNull($day->refresh()->completed_at);
+    }
+
+    private function docxPackage(): string
+    {
+        return $this->zipPackage($this->docxEntries());
+    }
+
+    /** @return array<string, string> */
+    private function docxEntries(): array
+    {
+        return [
+            '[Content_Types].xml' => '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+            '_rels/.rels' => '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+            'word/document.xml' => '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Faithful Word notes.</w:t></w:r></w:p></w:body></w:document>',
+        ];
+    }
+
+    /** @param array<string, string> $entries */
+    private function zipPackage(array $entries): string
+    {
+        $local = '';
+        $central = '';
+
+        foreach ($entries as $name => $contents) {
+            $compressed = gzdeflate($contents);
+            $crc = crc32($contents);
+            $localOffset = strlen($local);
+            $local .= pack('VvvvvvVVVvv', 0x04034B50, 20, 0, 8, 0, 0, $crc, strlen($compressed), strlen($contents), strlen($name), 0).$name.$compressed;
+            $central .= pack('VvvvvvvVVVvvvvvVV', 0x02014B50, 20, 20, 0, 8, 0, 0, $crc, strlen($compressed), strlen($contents), strlen($name), 0, 0, 0, 0, 0, $localOffset).$name;
+        }
+
+        return $local.$central.pack('VvvvvVVv', 0x06054B50, 0, 0, count($entries), count($entries), strlen($central), strlen($local), 0);
     }
 }
