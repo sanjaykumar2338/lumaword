@@ -28,7 +28,11 @@ class ReadingPlanController extends Controller
 
     public function show(Request $request, ReadingPlan $readingPlan): ReadingPlanResource
     {
-        abort_unless($readingPlan->is_published, 404);
+        abort_unless(
+            $readingPlan->is_published
+                || $readingPlan->enrollments()->whereBelongsTo($request->user())->exists(),
+            404,
+        );
 
         return new ReadingPlanResource($readingPlan->load([
             'days',

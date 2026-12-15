@@ -27,9 +27,10 @@ class ReadingPlanSeeder extends Seeder
                 'reference' => $scripture['reference'],
             ];
         }, $this->readings());
-        $canonDays = $this->canonDays();
 
-        DB::transaction(function () use ($readings, $canonDays): void {
+        DB::transaction(function () use ($readings): void {
+            ReadingPlan::query()->where('slug', 'the-bible-in-thirty-days')->update(['is_published' => false]);
+
             foreach ($this->plans() as $definition) {
                 $plan = ReadingPlan::query()->updateOrCreate(
                     ['slug' => $definition['slug']],
@@ -37,32 +38,16 @@ class ReadingPlanSeeder extends Seeder
                         'title' => $definition['title'],
                         'description' => $definition['description'],
                         'duration_days' => $definition['duration_days'],
-                        'is_published' => true,
+                        'is_published' => $definition['is_published'] ?? true,
                     ],
                 );
 
-                $plan->days()->where('day_number', '>', $definition['duration_days'])->delete();
-
-                foreach (array_slice($readings, 0, $definition['duration_days']) as $index => $reading) {
-                    $canonAssignments = $definition['slug'] === 'the-bible-in-thirty-days'
-                        ? ($canonDays[$index] ?? [])
-                        : null;
-
-                    $plan->days()->updateOrCreate(
-                        ['day_number' => $index + 1],
-                        [
-                            'title' => $reading['title'],
-                            'scripture_key' => $reading['key'],
-                            'scripture_reference' => $reading['reference'],
-                            'chapter_assignments' => $canonAssignments,
-                        ],
-                    );
-                }
+                $this->syncPlanDays($plan, $definition, $readings);
             }
         });
     }
 
-    /** @return array<int, array{slug: string, title: string, description: string, duration_days: int}> */
+    /** @return array<int, array{slug: string, title: string, description: string, duration_days: int, complete_canon?: bool, is_published?: bool}> */
     private function plans(): array
     {
         return [
@@ -83,6 +68,25 @@ class ReadingPlanSeeder extends Seeder
                 'title' => 'The Bible in Thirty Days',
                 'description' => 'A complete-canon reading plan that assigns every chapter of the Protestant Bible across thirty structured days.',
                 'duration_days' => 30,
+                'complete_canon' => true,
+                'is_published' => false,
+                'legacy' => true,
+            ],
+            [
+                'slug' => 'the-bible-in-six-months',
+                'title' => 'Bible in 6 Months',
+                'description' => 'Read all 66 books and 1,189 chapters of the Bible across 180 balanced days.',
+                'duration_days' => 180,
+                'complete_canon' => true,
+                'is_published' => true,
+            ],
+            [
+                'slug' => 'the-bible-in-one-year',
+                'title' => 'Bible in 1 Year',
+                'description' => 'Read all 66 books and 1,189 chapters of the Bible across 365 balanced days.',
+                'duration_days' => 365,
+                'complete_canon' => true,
+                'is_published' => true,
             ],
         ];
     }
@@ -124,8 +128,70 @@ class ReadingPlanSeeder extends Seeder
         ];
     }
 
+    /**
+     * @param  array{slug: string, title: string, description: string, duration_days: int, complete_canon?: bool, is_published?: bool, legacy?: bool}  $definition
+     * @param  array<int, array{key: string, title: string, reference: string}>  $readings
+     */
+    private function syncPlanDays(ReadingPlan $plan, array $definition, array $readings): void
+    {
+        $durationDays = $definition['duration_days'];
+
+        if (($definition['legacy'] ?? false) === true) {
+            if ($plan->wasRecentlyCreated) {
+                $canonDays = $this->canonDays($durationDays);
+
+                foreach (array_slice($readings, 0, $durationDays) as $index => $reading) {
+                    $plan->days()->updateOrCreate(
+                        ['day_number' => $index + 1],
+                        [
+                            'title' => $reading['title'],
+                            'scripture_key' => $reading['key'],
+                            'scripture_reference' => $reading['reference'],
+                            'chapter_assignments' => $canonDays[$index] ?? [],
+                        ],
+                    );
+                }
+            }
+
+            return;
+        }
+
+        $plan->days()->where('day_number', '>', $durationDays)->delete();
+
+        if (($definition['complete_canon'] ?? false) === true) {
+            foreach ($this->canonDays($durationDays) as $index => $assignments) {
+                $first = $assignments[0];
+                $last = $assignments[array_key_last($assignments)];
+
+                $plan->days()->updateOrCreate(
+                    ['day_number' => $index + 1],
+                    [
+                        'title' => 'Day '.($index + 1),
+                        'scripture_key' => 'canon-'.$definition['slug'].'-'.($index + 1),
+                        'scripture_reference' => $first['reference'].' – '.$last['reference'],
+                        'chapter_assignments' => $assignments,
+                    ],
+                );
+            }
+
+            return;
+        }
+
+        foreach (array_slice($readings, 0, $durationDays) as $index => $reading) {
+            $plan->days()->updateOrCreate(
+                ['day_number' => $index + 1],
+                [
+                    'title' => $reading['title'],
+                    'scripture_key' => $reading['key'],
+                    'scripture_reference' => $reading['reference'],
+                    'chapter_assignments' => null,
+                ],
+            );
+        }
+    }
+
     /** @return array<int, array<int, array{book_id: string, book: string, chapter: int, reference: string}>> */
-    private function canonDays(): array
+    private function canonDays(int $durationDays): array
     {
         $catalog = json_decode((string) file_get_contents(resource_path('data/bible/web.json')), true, flags: JSON_THROW_ON_ERROR);
         $chapters = [];
@@ -141,10 +207,10 @@ class ReadingPlanSeeder extends Seeder
             }
         }
 
-        $days = array_fill(0, 30, []);
+        $days = array_fill(0, $durationDays, []);
         $total = count($chapters);
         foreach ($chapters as $index => $chapter) {
-            $day = min(29, (int) floor($index * 30 / $total));
+            $day = min($durationDays - 1, (int) floor($index * $durationDays / $total));
             $days[$day][] = $chapter;
         }
 

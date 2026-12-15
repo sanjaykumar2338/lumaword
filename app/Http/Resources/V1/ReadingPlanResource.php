@@ -22,7 +22,7 @@ class ReadingPlanResource extends JsonResource
             'title' => $this->title,
             'description' => $this->description,
             'duration_days' => $this->duration_days,
-            'complete_canon' => $this->slug === 'the-bible-in-thirty-days',
+            'complete_canon' => in_array($this->slug, ['the-bible-in-thirty-days', 'the-bible-in-six-months', 'the-bible-in-one-year'], true),
             'days' => $this->whenLoaded('days', fn () => $this->days->map(function ($day): array {
                 $scripture = config("scripture.passages.{$day->scripture_key}");
 

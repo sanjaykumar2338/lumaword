@@ -18,13 +18,10 @@ class ReadingPlanSeederTest extends TestCase
         $this->seed(ReadingPlanSeeder::class);
         $this->seed(ReadingPlanSeeder::class);
 
-        $this->assertDatabaseCount('reading_plans', 3);
-        $this->assertDatabaseCount('reading_plan_days', 51);
-        $this->assertDatabaseHas('reading_plan_days', [
-            'day_number' => 30,
-            'scripture_key' => 'john-20-24-31',
-            'scripture_reference' => 'John 20:24-31',
-        ]);
+        $this->assertDatabaseCount('reading_plans', 5);
+        $this->assertDatabaseCount('reading_plan_days', 596);
+        $this->assertDatabaseHas('reading_plans', ['slug' => 'the-bible-in-thirty-days', 'is_published' => false]);
+        $this->assertDatabaseHas('reading_plan_days', ['day_number' => 30, 'scripture_key' => 'john-20-24-31', 'scripture_reference' => 'John 20:24-31']);
     }
 
     public function test_missing_scripture_fails_with_the_catalog_key_before_writing_plans(): void
@@ -55,5 +52,28 @@ class ReadingPlanSeederTest extends TestCase
 
         $this->assertCount(1189, $assignments);
         $this->assertCount(1189, $assignments->unique());
+    }
+
+    public function test_six_month_and_one_year_plans_assign_the_complete_canon_once_with_balanced_days(): void
+    {
+        $this->seed(ReadingPlanSeeder::class);
+
+        foreach ([
+            'the-bible-in-six-months' => 180,
+            'the-bible-in-one-year' => 365,
+        ] as $slug => $duration) {
+            $plan = ReadingPlan::query()->where('slug', $slug)->firstOrFail();
+            $days = $plan->days()->get();
+            $assignments = $days->flatMap(fn ($day) => $day->chapter_assignments);
+
+            $this->assertTrue($plan->is_published);
+            $this->assertSame($duration, $plan->duration_days);
+            $this->assertCount($duration, $days);
+            $this->assertCount(1189, $assignments);
+            $this->assertCount(1189, $assignments->unique(fn (array $chapter): string => $chapter['book_id'].':'.$chapter['chapter']));
+            $this->assertCount(66, $assignments->pluck('book_id')->unique());
+            $this->assertLessThanOrEqual(1, $days->map(fn ($day): int => count($day->chapter_assignments))->max() - $days->map(fn ($day): int => count($day->chapter_assignments))->min());
+            $this->assertSame(range(1, $duration), $days->pluck('day_number')->all());
+        }
     }
 }

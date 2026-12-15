@@ -33,12 +33,15 @@ class UserReadingPlanController extends Controller
         ReadingPlan $readingPlan,
     ): JsonResponse {
         Gate::authorize('create', UserReadingPlan::class);
-        abort_unless($readingPlan->is_published, 404);
+        $existingEnrollment = $request->user()->readingPlans()
+            ->where('reading_plan_id', $readingPlan->id)
+            ->first();
+        abort_unless($readingPlan->is_published || $existingEnrollment !== null, 404);
 
-        $enrollment = $request->user()->readingPlans()->firstOrCreate(
-            ['reading_plan_id' => $readingPlan->id],
-            ['started_at' => now()],
-        );
+        $enrollment = $existingEnrollment ?? $request->user()->readingPlans()->create([
+            'reading_plan_id' => $readingPlan->id,
+            'started_at' => now(),
+        ]);
         $enrollment->load(['readingPlan.days', 'progress'])->loadCount('progress');
 
         return (new UserReadingPlanResource($enrollment))

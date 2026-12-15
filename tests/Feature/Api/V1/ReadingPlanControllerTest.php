@@ -19,7 +19,7 @@ class ReadingPlanControllerTest extends TestCase
         $this->getJson('/api/v1/reading-plans')->assertUnauthorized();
     }
 
-    public function test_catalog_returns_seven_fourteen_and_thirty_day_plans_with_web_scripture(): void
+    public function test_catalog_returns_seven_fourteen_six_month_and_one_year_plans_with_web_scripture(): void
     {
         $this->seed(ReadingPlanSeeder::class);
         $user = User::factory()->create();
@@ -28,12 +28,32 @@ class ReadingPlanControllerTest extends TestCase
 
         $response
             ->assertOk()
-            ->assertJsonCount(3, 'data')
+            ->assertJsonCount(4, 'data')
             ->assertJsonPath('data.0.duration_days', 7)
             ->assertJsonPath('data.1.duration_days', 14)
-            ->assertJsonPath('data.2.duration_days', 30)
+            ->assertJsonPath('data.2.duration_days', 180)
+            ->assertJsonPath('data.3.duration_days', 365)
             ->assertJsonPath('data.0.days.0.translation', 'WEB')
             ->assertJsonPath('data.0.days.0.scripture_reference', 'John 3:16-21');
+    }
+
+    public function test_existing_thirty_day_enrollment_remains_accessible_but_is_not_offered_to_new_users(): void
+    {
+        $this->seed(ReadingPlanSeeder::class);
+        $user = User::factory()->create();
+        $plan = ReadingPlan::query()->where('slug', 'the-bible-in-thirty-days')->firstOrFail();
+        $enrollment = UserReadingPlan::factory()->for($user)->for($plan, 'readingPlan')->create();
+        $day = $plan->days()->firstOrFail();
+        $enrollment->progress()->create(['reading_plan_day_id' => $day->id, 'completed_at' => now()]);
+        $this->seed(ReadingPlanSeeder::class);
+
+        $this->actingAs($user)->getJson('/api/v1/reading-plans')->assertOk()->assertJsonMissing(['slug' => 'the-bible-in-thirty-days']);
+        $this->actingAs($user)->getJson("/api/v1/reading-plans/{$plan->id}")->assertOk()->assertJsonPath('data.slug', 'the-bible-in-thirty-days');
+        $this->actingAs($user)->postJson("/api/v1/reading-plans/{$plan->id}/enrollments")
+            ->assertOk()
+            ->assertJsonPath('data.id', $enrollment->id)
+            ->assertJsonPath('data.completed_day_ids.0', $day->id);
+        $this->assertDatabaseCount('user_reading_plans', 1);
     }
 
     public function test_starting_same_plan_twice_resumes_one_enrollment_without_duplicates(): void
