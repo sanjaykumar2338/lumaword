@@ -71,6 +71,29 @@ class SermonCompanionControllerTest extends TestCase
         Queue::assertPushed(ProcessSermonCompanionAttachment::class, fn (ProcessSermonCompanionAttachment $job): bool => $job->attachmentId === $attachment->id);
     }
 
+    public function test_mobile_confirmation_marks_extracted_attachments_as_reviewed(): void
+    {
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Document notes', 'status' => 'awaiting_review']);
+        $attachment = $companion->attachments()->create([
+            'kind' => 'document',
+            'path' => 'notes.pdf',
+            'original_name' => 'notes.pdf',
+            'mime_type' => 'application/pdf',
+            'size_bytes' => 20,
+            'status' => 'awaiting_review',
+            'extracted_text' => 'The Lord is my shepherd.',
+        ]);
+
+        $response = $this->actingAs($user)->patchJson("/api/v1/sermon-companions/{$companion->id}", [
+            'confirmed_notes' => 'The Lord is my shepherd.',
+        ]);
+
+        $response->assertOk()->assertJsonPath('data.status', 'ready');
+        $this->assertSame('reviewed', $attachment->refresh()->status);
+        $this->assertNotNull($companion->refresh()->reviewed_at);
+    }
+
     public function test_legacy_document_upload_is_rejected(): void
     {
         Storage::fake('local');

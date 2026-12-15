@@ -4,12 +4,16 @@ namespace Tests\Feature\Api\V1;
 
 use App\Jobs\GenerateSermonCompanionDevotional;
 use App\Jobs\GenerateSermonCompanionRecap;
+use App\Jobs\ProcessSermonCompanionAttachment;
 use App\Models\AiUsageReservation;
 use App\Models\User;
+use App\SermonCompanionAttachmentProcessor;
 use App\Services\SermonCompanionScriptureService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class SermonCompanionAiWorkflowTest extends TestCase
@@ -64,6 +68,63 @@ class SermonCompanionAiWorkflowTest extends TestCase
 
         Queue::assertNothingPushed();
         $this->assertDatabaseCount('ai_usage_reservations', 0);
+    }
+
+    public function test_pdf_review_flow_allows_recap_and_devotional_generation_after_mobile_confirmation(): void
+    {
+        Queue::fake([ProcessSermonCompanionAttachment::class, GenerateSermonCompanionRecap::class, GenerateSermonCompanionDevotional::class]);
+        Storage::fake('local');
+        $user = User::factory()->create();
+
+        $companion = $user->sermonCompanions()->create(['title' => 'PDF notes', 'status' => 'awaiting_review']);
+        $pdf = "%PDF-1.4\n1 0 obj\n<< /Length 45 >>\nstream\nBT /F1 12 Tf (Faithful PDF notes.) Tj ET\nendstream\nendobj\n%%EOF";
+        $upload = $this->actingAs($user)->post("/api/v1/sermon-companions/{$companion->id}/attachments", [
+            'kind' => 'document',
+            'file' => UploadedFile::fake()->createWithContent('notes.pdf', $pdf),
+        ], ['Accept' => 'application/json']);
+
+        $upload->assertOk();
+        $attachment = $companion->attachments()->sole();
+        (new ProcessSermonCompanionAttachment($attachment->id))->handle(app(SermonCompanionAttachmentProcessor::class));
+        $this->assertSame('awaiting_review', $attachment->refresh()->status);
+        $this->assertSame('Faithful PDF notes.', $attachment->extracted_text);
+
+        $this->actingAs($user)->patchJson("/api/v1/sermon-companions/{$companion->id}", [
+            'confirmed_notes' => 'Faithful PDF notes.',
+            'scripture_references' => ['John 3:16'],
+        ])->assertOk()->assertJsonPath('data.status', 'ready');
+
+        $this->assertSame('reviewed', $attachment->refresh()->status);
+
+        $this->actingAs($user)->postJson("/api/v1/sermon-companions/{$companion->id}/recap", [], ['Idempotency-Key' => 'pdf-recap'])->assertAccepted();
+        $this->actingAs($user)->postJson("/api/v1/sermon-companions/{$companion->id}/devotional-plans", ['days_count' => 5], ['Idempotency-Key' => 'pdf-devotional'])->assertAccepted();
+
+        Queue::assertPushed(GenerateSermonCompanionRecap::class);
+        Queue::assertPushed(GenerateSermonCompanionDevotional::class);
+    }
+
+    public function test_mobile_confirmation_does_not_bypass_pending_attachment_processing(): void
+    {
+        Queue::fake([GenerateSermonCompanionRecap::class]);
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Pending notes', 'status' => 'extracting_notes']);
+        $companion->attachments()->create([
+            'kind' => 'document',
+            'path' => 'notes.pdf',
+            'original_name' => 'notes.pdf',
+            'mime_type' => 'application/pdf',
+            'size_bytes' => 20,
+            'status' => 'queued',
+        ]);
+
+        $this->actingAs($user)->patchJson("/api/v1/sermon-companions/{$companion->id}", [
+            'confirmed_notes' => 'Notes entered before extraction finished.',
+        ])->assertOk()->assertJsonPath('data.status', 'ready');
+
+        $this->actingAs($user)->postJson("/api/v1/sermon-companions/{$companion->id}/recap")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('attachments');
+        Queue::assertNothingPushed();
     }
 
     public function test_devotional_job_generates_exactly_five_days_with_verified_bible_text(): void

@@ -50,7 +50,14 @@ class SermonCompanionController extends Controller
      */
     public function update(UpdateSermonCompanionRequest $request, SermonCompanion $sermonCompanion): SermonCompanionResource
     {
-        $sermonCompanion->update($request->validated() + (filled($request->validated('confirmed_notes')) ? ['reviewed_at' => now(), 'status' => 'ready'] : []));
+        $validated = $request->validated();
+        $hasConfirmedNotes = filled($validated['confirmed_notes'] ?? null);
+
+        $sermonCompanion->update($validated + ($hasConfirmedNotes ? ['reviewed_at' => now(), 'status' => 'ready'] : []));
+
+        if ($hasConfirmedNotes) {
+            $sermonCompanion->attachments()->where('status', 'awaiting_review')->update(['status' => 'reviewed']);
+        }
 
         return new SermonCompanionResource($sermonCompanion->refresh()->load('attachments'));
     }
