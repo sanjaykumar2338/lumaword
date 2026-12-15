@@ -71,6 +71,22 @@ class SermonCompanionControllerTest extends TestCase
         Queue::assertPushed(ProcessSermonCompanionAttachment::class, fn (ProcessSermonCompanionAttachment $job): bool => $job->attachmentId === $attachment->id);
     }
 
+    public function test_docx_upload_uses_the_mobile_multipart_contract(): void
+    {
+        Queue::fake([ProcessSermonCompanionAttachment::class]);
+        Storage::fake('local');
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'DOCX notes', 'status' => 'draft']);
+
+        $response = $this->actingAs($user)->post("/api/v1/sermon-companions/{$companion->id}/attachments", [
+            'kind' => 'document',
+            'file' => UploadedFile::fake()->create('notes.docx', 10, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+        ], ['Accept' => 'application/json']);
+
+        $response->assertOk()->assertJsonPath('data.attachments.0.original_name', 'notes.docx');
+        $this->assertDatabaseHas('sermon_companion_attachments', ['sermon_companion_id' => $companion->id, 'kind' => 'document', 'original_name' => 'notes.docx', 'status' => 'queued']);
+    }
+
     public function test_mobile_confirmation_marks_extracted_attachments_as_reviewed(): void
     {
         $user = User::factory()->create();

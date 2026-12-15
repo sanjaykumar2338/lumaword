@@ -65,7 +65,7 @@ class SermonCompanionController extends Controller
     public function recap(Request $request, SermonCompanion $sermonCompanion, SermonCompanionScriptureService $scriptures, AiUsageService $usage): JsonResponse
     {
         abort_unless($sermonCompanion->user_id === $request->user()->id, 403);
-        $this->ensureAttachmentReviewComplete($sermonCompanion);
+        $this->ensureGenerationReady($sermonCompanion);
         if ($sermonCompanion->status === 'generating_recap') {
             return (new SermonCompanionResource($sermonCompanion))->response()->setStatusCode(202);
         }
@@ -86,6 +86,17 @@ class SermonCompanionController extends Controller
                 'attachments' => 'Review the extracted attachment text and save confirmed notes before generating companion content.',
             ]);
         }
+    }
+
+    private function ensureGenerationReady(SermonCompanion $sermonCompanion): void
+    {
+        if (! filled($sermonCompanion->confirmed_notes)) {
+            throw ValidationException::withMessages([
+                'confirmed_notes' => 'Save confirmed notes before generating companion content.',
+            ]);
+        }
+
+        $this->ensureAttachmentReviewComplete($sermonCompanion);
     }
 
     /**

@@ -59,7 +59,7 @@ class SermonCompanionAiWorkflowTest extends TestCase
     {
         Queue::fake([GenerateSermonCompanionRecap::class]);
         $user = User::factory()->create();
-        $companion = $user->sermonCompanions()->create(['title' => 'Document notes', 'status' => 'awaiting_review']);
+        $companion = $user->sermonCompanions()->create(['title' => 'Document notes', 'status' => 'awaiting_review', 'confirmed_notes' => 'Pending review.']);
         $companion->attachments()->create(['kind' => 'document', 'path' => 'notes.txt', 'original_name' => 'notes.txt', 'mime_type' => 'text/plain', 'size_bytes' => 20, 'status' => 'awaiting_review', 'extracted_text' => 'The Lord is my shepherd.']);
 
         $this->actingAs($user)->postJson("/api/v1/sermon-companions/{$companion->id}/recap")
@@ -68,6 +68,24 @@ class SermonCompanionAiWorkflowTest extends TestCase
 
         Queue::assertNothingPushed();
         $this->assertDatabaseCount('ai_usage_reservations', 0);
+    }
+
+    public function test_generation_requires_confirmed_notes_even_when_companion_is_ready(): void
+    {
+        Queue::fake();
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Unreviewed notes', 'status' => 'ready', 'personal_notes' => 'Private draft notes.']);
+
+        $this->actingAs($user)->postJson("/api/v1/sermon-companions/{$companion->id}/recap")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('confirmed_notes');
+        $this->actingAs($user)->postJson("/api/v1/sermon-companions/{$companion->id}/devotional-plans", ['days_count' => 5])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('confirmed_notes');
+
+        Queue::assertNothingPushed();
+        $this->assertDatabaseCount('ai_usage_reservations', 0);
+        $this->assertDatabaseCount('sermon_companion_devotional_plans', 0);
     }
 
     public function test_pdf_review_flow_allows_recap_and_devotional_generation_after_mobile_confirmation(): void
@@ -185,8 +203,26 @@ class SermonCompanionAiWorkflowTest extends TestCase
     {
         Queue::fake();
         $user = User::factory()->create();
-        $companion = $user->sermonCompanions()->create(['title' => 'Invalid', 'status' => 'ready', 'scripture_references' => ['NotABook 99:99']]);
+        $companion = $user->sermonCompanions()->create(['title' => 'Invalid', 'status' => 'ready', 'confirmed_notes' => 'A note with an invalid reference.', 'scripture_references' => ['NotABook 99:99']]);
         $this->actingAs($user)->postJson("/api/v1/sermon-companions/{$companion->id}/devotional-plans", ['days_count' => 7])->assertUnprocessable()->assertJsonValidationErrors('scripture_references');
+        Queue::assertNothingPushed();
+        $this->assertDatabaseCount('sermon_companion_devotional_plans', 0);
+    }
+
+    public function test_devotional_usage_limit_does_not_leave_a_queued_plan(): void
+    {
+        config(['ai_usage.limits.free.sermon_companion' => 0]);
+        Queue::fake([GenerateSermonCompanionDevotional::class]);
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Limited', 'status' => 'ready', 'confirmed_notes' => 'Grace changes how we live.', 'scripture_references' => ['John 3:16']]);
+        $plan = $companion->devotionalPlans()->create(['user_id' => $user->id, 'days_count' => 5, 'status' => 'queued']);
+
+        $this->actingAs($user)->postJson("/api/v1/sermon-companions/{$companion->id}/devotional-plans", ['days_count' => 5])
+            ->assertTooManyRequests()
+            ->assertJsonPath('message', 'You have reached this month’s AI allowance. Upgrade to Premium or try again after your allowance resets.');
+
+        $this->assertSame('failed', $plan->refresh()->status);
+        $this->assertStringContainsString('AI allowance', (string) $plan->processing_error);
         Queue::assertNothingPushed();
     }
 

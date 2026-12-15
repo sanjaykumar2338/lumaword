@@ -15,25 +15,30 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class SermonCompanionDevotionalController extends Controller
 {
     public function store(Request $request, SermonCompanion $sermonCompanion, SermonCompanionScriptureService $scriptures, AiUsageService $usage): JsonResponse
     {
         abort_unless($sermonCompanion->user_id === $request->user()->id, 403);
-        if (in_array($sermonCompanion->status, ['awaiting_review', 'extracting_notes'], true)
-            || $sermonCompanion->attachments()->whereIn('status', ['queued', 'processing', 'awaiting_review'])->exists()) {
-            throw ValidationException::withMessages([
-                'attachments' => 'Review the extracted attachment text and save confirmed notes before generating companion content.',
-            ]);
-        }
+        $this->ensureGenerationReady($sermonCompanion);
         $days = $request->validate(['days_count' => ['required', 'in:5,7']])['days_count'];
-        $plan = $sermonCompanion->devotionalPlans()->firstOrCreate(['days_count' => $days], ['user_id' => $request->user()->id, 'status' => 'queued']);
-        if ($plan->status === 'completed') {
+        $plan = $sermonCompanion->devotionalPlans()->where('days_count', $days)->first();
+        if ($plan?->status === 'completed') {
             return (new SermonCompanionDevotionalPlanResource($plan->load(['days', 'progress'])))->response();
         }
         $scriptures->forCompanion($sermonCompanion);
-        $reservation = $usage->reserve($request->user(), 'sermon_companion', $request->header('Idempotency-Key') ?: 'companion:'.$sermonCompanion->id.':devotional:'.$days.':'.config('sermon_companion.ai.prompt_version'));
+        try {
+            $reservation = $usage->reserve($request->user(), 'sermon_companion', $request->header('Idempotency-Key') ?: 'companion:'.$sermonCompanion->id.':devotional:'.$days.':'.config('sermon_companion.ai.prompt_version'));
+        } catch (HttpException $exception) {
+            if ($plan !== null) {
+                $plan->update(['status' => 'failed', 'processing_error' => $exception->getMessage()]);
+            }
+
+            throw $exception;
+        }
+        $plan ??= $sermonCompanion->devotionalPlans()->create(['user_id' => $request->user()->id, 'days_count' => $days, 'status' => 'queued']);
         $plan->update(['status' => 'queued', 'processing_error' => null]);
         GenerateSermonCompanionDevotional::dispatch($plan->id, $reservation->id);
 
@@ -57,5 +62,21 @@ class SermonCompanionDevotionalController extends Controller
         $progress->update(['completed_days' => $completed, 'current_day' => min($plan->days_count, count($completed) + 1), 'completion_percentage' => (int) round(count($completed) / $plan->days_count * 100), 'last_activity_at' => now(), 'completed_at' => count($completed) === $plan->days_count ? now() : null]);
 
         return new SermonCompanionDevotionalDayResource($day->refresh());
+    }
+
+    private function ensureGenerationReady(SermonCompanion $sermonCompanion): void
+    {
+        if (! filled($sermonCompanion->confirmed_notes)) {
+            throw ValidationException::withMessages([
+                'confirmed_notes' => 'Save confirmed notes before generating companion content.',
+            ]);
+        }
+
+        if (in_array($sermonCompanion->status, ['awaiting_review', 'extracting_notes'], true)
+            || $sermonCompanion->attachments()->whereIn('status', ['queued', 'processing', 'awaiting_review'])->exists()) {
+            throw ValidationException::withMessages([
+                'attachments' => 'Review the extracted attachment text and save confirmed notes before generating companion content.',
+            ]);
+        }
     }
 }
