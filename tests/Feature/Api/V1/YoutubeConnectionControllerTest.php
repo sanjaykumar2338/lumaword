@@ -43,6 +43,20 @@ class YoutubeConnectionControllerTest extends TestCase
             ->assertJsonMissingPath('refresh_token');
     }
 
+    public function test_connection_status_reports_the_effective_caption_ai_flag(): void
+    {
+        config([
+            'services.youtube.client_id' => 'client-id',
+            'services.youtube.client_secret' => 'client-secret',
+            'services.youtube.caption_ai_processing_enabled' => true,
+        ]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->getJson('/api/v1/youtube/connection')
+            ->assertOk()
+            ->assertJsonPath('caption_ai_processing_enabled', true);
+    }
+
     public function test_connection_start_returns_google_authorization_url_and_stores_state(): void
     {
         config([

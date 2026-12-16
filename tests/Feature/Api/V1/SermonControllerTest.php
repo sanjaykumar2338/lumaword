@@ -308,6 +308,22 @@ class SermonControllerTest extends TestCase
         Queue::assertPushed(ProcessSermon::class, fn (ProcessSermon $job): bool => $job->sermonId === $sermon->id);
     }
 
+    public function test_completed_sermon_without_analysis_can_be_retried(): void
+    {
+        Queue::fake([ProcessSermon::class]);
+        $user = User::factory()->create();
+        $sermon = Sermon::factory()->for($user)->completed()->create([
+            'transcript' => str_repeat('The sermon teaches faithful prayer. ', 8),
+        ]);
+
+        $this->actingAs($user)->postJson("/api/v1/sermons/{$sermon->id}/process")
+            ->assertOk()
+            ->assertJsonPath('data.processing_status', 'queued')
+            ->assertJsonPath('data.notes', null);
+
+        Queue::assertPushed(ProcessSermon::class, fn (ProcessSermon $job): bool => $job->sermonId === $sermon->id);
+    }
+
     public function test_transcript_submission_replaces_notes_and_queues_processing(): void
     {
         Queue::fake([ProcessSermon::class]);

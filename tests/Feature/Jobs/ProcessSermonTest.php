@@ -88,6 +88,22 @@ class ProcessSermonTest extends TestCase
         $this->assertSame(['God remains faithful.'], $sermon->notes()->firstOrFail()->key_points);
     }
 
+    public function test_completed_sermon_without_notes_can_be_analyzed_on_retry(): void
+    {
+        $sermon = Sermon::factory()->completed()->create([
+            'transcript' => str_repeat('The sermon teaches faithful prayer. ', 8),
+        ]);
+        $analyzer = $this->mock(SermonAnalyzer::class);
+        $analyzer->shouldReceive('analyze')->once()->andReturn($this->analysisResult());
+        $transcriber = $this->mock(MediaTranscriber::class);
+        $transcriber->shouldNotReceive('transcribe');
+
+        (new ProcessSermon($sermon->id))->handle($analyzer, $transcriber, app(AiUsageService::class));
+
+        $this->assertDatabaseHas('sermon_notes', ['sermon_id' => $sermon->id]);
+        $this->assertSame(SermonProcessingStatus::Completed, $sermon->refresh()->processing_status);
+    }
+
     public function test_upload_is_transcribed_privately_deleted_and_analyzed(): void
     {
         Storage::fake('local');

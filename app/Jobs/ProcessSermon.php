@@ -61,7 +61,7 @@ class ProcessSermon implements ShouldBeUnique, ShouldQueue
                     return;
                 }
 
-                if ($sermon->processing_status === SermonProcessingStatus::Completed) {
+                if ($sermon->processing_status === SermonProcessingStatus::Completed && $sermon->notes()->exists()) {
                     return;
                 }
 
