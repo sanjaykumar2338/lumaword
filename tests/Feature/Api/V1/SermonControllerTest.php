@@ -4,6 +4,7 @@ namespace Tests\Feature\Api\V1;
 
 use App\Jobs\FetchYoutubeTranscript;
 use App\Jobs\ProcessSermon;
+use App\Models\AiUsageOverride;
 use App\Models\Devotional;
 use App\Models\Sermon;
 use App\Models\SermonConversation;
@@ -380,6 +381,19 @@ class SermonControllerTest extends TestCase
 
         $this->assertDatabaseHas('sermons', ['id' => $sermon->id]);
         Storage::disk('local')->assertExists($path);
+    }
+
+    public function test_sermon_processing_uses_the_users_daily_ai_override(): void
+    {
+        Queue::fake([ProcessSermon::class]);
+        $user = User::factory()->create();
+        AiUsageOverride::query()->create(['user_id' => $user->id, 'daily_limit' => 1, 'monthly_limit' => 100]);
+        Sermon::factory()->for($user)->create(['processing_started_at' => now()]);
+        $sermon = Sermon::factory()->for($user)->create();
+
+        $this->actingAs($user)->postJson("/api/v1/sermons/{$sermon->id}/process")
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.sermon.0', 'Your configurable daily sermon-processing limit has been reached. Try again tomorrow.');
     }
 
     public function test_sixth_processing_request_returns_429(): void

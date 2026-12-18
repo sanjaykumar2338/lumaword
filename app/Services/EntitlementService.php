@@ -40,7 +40,18 @@ class EntitlementService
 
     public function limit(User $user, string $feature): int
     {
+        $override = $user->aiUsageOverride()->first();
+
+        if ($override !== null) {
+            return $override->monthly_limit;
+        }
+
         return (int) config("ai_usage.limits.{$this->plan($user)}.{$feature}", 0);
+    }
+
+    public function dailyLimit(User $user): ?int
+    {
+        return $user->aiUsageOverride()->value('daily_limit');
     }
 
     /** @return array<string, mixed> */

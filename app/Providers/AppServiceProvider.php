@@ -11,6 +11,7 @@ use App\Contracts\SermonQuestionAnswerer;
 use App\Contracts\WebPushGateway;
 use App\Models\Sermon;
 use App\Models\User;
+use App\Services\EntitlementService;
 use App\Services\FirebaseNotificationGateway;
 use App\Services\MinishlinkWebPushGateway;
 use App\Services\OpenAiBibleStudyGenerator;
@@ -91,7 +92,10 @@ class AppServiceProvider extends ServiceProvider
                 return Limit::none();
             }
 
-            return Limit::perDay((int) config('devotionals.daily_generation_per_user'))
+            $dailyLimit = app(EntitlementService::class)->dailyLimit($request->user())
+                ?? (int) config('devotionals.daily_generation_per_user');
+
+            return Limit::perDay($dailyLimit)
                 ->by((string) ($request->user()?->id ?? $request->ip()))
                 ->response(function (Request $request, array $headers): JsonResponse {
                     $retryAfter = max(1, (int) ($headers['Retry-After'] ?? 1));

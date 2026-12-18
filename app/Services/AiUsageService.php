@@ -4,12 +4,18 @@ namespace App\Services;
 
 use App\Models\AiUsageReservation;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class AiUsageService
 {
     public function __construct(private readonly EntitlementService $entitlements) {}
+
+    public function dailyLimit(User $user): ?int
+    {
+        return $user->aiUsageOverride()->value('daily_limit');
+    }
 
     public function reserve(User $user, string $feature, string $idempotencyKey): AiUsageReservation
     {
@@ -31,14 +37,26 @@ class AiUsageService
 
             $periodStart = now()->startOfMonth();
             $periodEnd = now()->addMonthNoOverflow()->startOfMonth();
-            $used = AiUsageReservation::query()
-                ->whereBelongsTo($user)
-                ->where('feature', $feature)
-                ->where('period_start', $periodStart)
-                ->whereIn('status', ['reserved', 'completed'])
-                ->count();
+            $override = $user->aiUsageOverride()->first();
 
-            if ($used >= $this->entitlements->limit($user, $feature)) {
+            if ($override !== null) {
+                if ($this->usedSince($user, now()->startOfDay()) >= $override->daily_limit) {
+                    throw new HttpException(429, 'You have reached your daily AI allowance. Please try again after it resets.');
+                }
+
+                $used = $this->usedSince($user, $periodStart);
+                $monthlyLimit = $override->monthly_limit;
+            } else {
+                $used = AiUsageReservation::query()
+                    ->whereBelongsTo($user)
+                    ->where('feature', $feature)
+                    ->where('period_start', $periodStart)
+                    ->whereIn('status', ['reserved', 'completed'])
+                    ->count();
+                $monthlyLimit = $this->entitlements->limit($user, $feature);
+            }
+
+            if ($used >= $monthlyLimit) {
                 throw new HttpException(429, 'You have reached this month’s AI allowance. Upgrade to Premium or try again after your allowance resets.');
             }
 
@@ -101,18 +119,41 @@ class AiUsageService
     {
         $periodStart = now()->startOfMonth();
         $periodEnd = now()->addMonthNoOverflow()->startOfMonth();
+        $override = $user->aiUsageOverride()->first();
 
-        return collect((array) config('ai_usage.limits.free'))->keys()->mapWithKeys(function (string $feature) use ($user, $periodStart): array {
+        $features = collect((array) config('ai_usage.limits.free'))->keys()->mapWithKeys(function (string $feature) use ($user, $periodStart): array {
             $limit = $this->entitlements->limit($user, $feature);
             $used = AiUsageReservation::query()->whereBelongsTo($user)->where('feature', $feature)
                 ->where('period_start', $periodStart)->whereIn('status', ['reserved', 'completed'])->count();
 
             return [$feature => ['used' => $used, 'limit' => $limit, 'remaining' => max(0, $limit - $used)]];
-        })->pipe(fn ($features): array => [
+        });
+
+        $result = [
             'plan' => $this->entitlements->plan($user),
             'period_start' => $periodStart->toISOString(),
             'resets_at' => $periodEnd->toISOString(),
             'features' => $features->all(),
-        ]);
+        ];
+
+        if ($override !== null) {
+            $result['override'] = [
+                'daily_limit' => $override->daily_limit,
+                'daily_used' => $this->usedSince($user, now()->startOfDay()),
+                'monthly_limit' => $override->monthly_limit,
+                'monthly_used' => $this->usedSince($user, $periodStart),
+            ];
+        }
+
+        return $result;
+    }
+
+    private function usedSince(User $user, Carbon $since): int
+    {
+        return AiUsageReservation::query()
+            ->whereBelongsTo($user)
+            ->where('created_at', '>=', $since)
+            ->whereIn('status', ['reserved', 'completed'])
+            ->count();
     }
 }

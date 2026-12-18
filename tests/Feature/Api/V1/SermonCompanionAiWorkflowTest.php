@@ -5,6 +5,7 @@ namespace Tests\Feature\Api\V1;
 use App\Jobs\GenerateSermonCompanionDevotional;
 use App\Jobs\GenerateSermonCompanionRecap;
 use App\Jobs\ProcessSermonCompanionAttachment;
+use App\Models\AiUsageOverride;
 use App\Models\AiUsageReservation;
 use App\Models\User;
 use App\SermonCompanionAttachmentProcessor;
@@ -86,6 +87,27 @@ class SermonCompanionAiWorkflowTest extends TestCase
         Queue::assertNothingPushed();
         $this->assertDatabaseCount('ai_usage_reservations', 0);
         $this->assertDatabaseCount('sermon_companion_devotional_plans', 0);
+    }
+
+    public function test_companion_recap_and_devotional_use_the_users_monthly_override(): void
+    {
+        Queue::fake([GenerateSermonCompanionRecap::class, GenerateSermonCompanionDevotional::class]);
+        $user = User::factory()->create();
+        AiUsageOverride::query()->create(['user_id' => $user->id, 'daily_limit' => 100, 'monthly_limit' => 0]);
+        $companion = $user->sermonCompanions()->create([
+            'title' => 'Allowance test',
+            'status' => 'ready',
+            'confirmed_notes' => 'Grace changes how we live.',
+            'scripture_references' => ['John 3:16'],
+        ]);
+
+        $this->actingAs($user)->postJson("/api/v1/sermon-companions/{$companion->id}/recap")
+            ->assertTooManyRequests();
+        $this->actingAs($user)->postJson("/api/v1/sermon-companions/{$companion->id}/devotional-plans", ['days_count' => 5])
+            ->assertTooManyRequests();
+
+        Queue::assertNothingPushed();
+        $this->assertDatabaseCount('ai_usage_reservations', 0);
     }
 
     public function test_pdf_review_flow_allows_recap_and_devotional_generation_after_mobile_confirmation(): void

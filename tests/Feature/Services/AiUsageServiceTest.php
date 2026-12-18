@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Services;
 
+use App\Models\AiUsageOverride;
 use App\Models\AiUsageReservation;
 use App\Models\User;
 use App\Services\AiUsageService;
@@ -68,5 +69,46 @@ class AiUsageServiceTest extends TestCase
 
         $this->expectException(HttpException::class);
         $service->reserve($user, 'ask_luma', 'request-3');
+    }
+
+    public function test_user_override_applies_daily_allowance_across_ai_features(): void
+    {
+        $user = User::factory()->create();
+        AiUsageOverride::query()->create(['user_id' => $user->id, 'daily_limit' => 1, 'monthly_limit' => 100]);
+        $service = app(AiUsageService::class);
+
+        $service->reserve($user, 'sermon_processing', 'sermon-1');
+
+        $this->expectException(HttpException::class);
+        $this->expectExceptionMessage('daily AI allowance');
+        $service->reserve($user, 'sermon_companion', 'companion-1');
+    }
+
+    public function test_user_override_applies_monthly_allowance_across_ai_features(): void
+    {
+        $user = User::factory()->create();
+        AiUsageOverride::query()->create(['user_id' => $user->id, 'daily_limit' => 100, 'monthly_limit' => 2]);
+        $service = app(AiUsageService::class);
+
+        $service->reserve($user, 'sermon_processing', 'sermon-1');
+        $service->reserve($user, 'sermon_companion', 'companion-1');
+
+        $this->expectException(HttpException::class);
+        $service->reserve($user, 'devotional', 'devotional-1');
+    }
+
+    public function test_user_override_does_not_change_another_users_allowance(): void
+    {
+        config()->set('ai_usage.limits.free.ask_luma', 1);
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+        AiUsageOverride::query()->create(['user_id' => $user->id, 'daily_limit' => 100, 'monthly_limit' => 100]);
+        $service = app(AiUsageService::class);
+
+        $service->reserve($user, 'ask_luma', 'request-1');
+        $service->reserve($otherUser, 'ask_luma', 'request-1');
+
+        $this->expectException(HttpException::class);
+        $service->reserve($otherUser, 'ask_luma', 'request-2');
     }
 }

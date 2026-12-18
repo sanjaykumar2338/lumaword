@@ -28,7 +28,9 @@ class SermonProcessingDispatcher
             ->where('processing_started_at', '>=', now()->startOfDay())
             ->count();
 
-        if ($startedToday >= config('sermons.limits.daily_processing_per_user')) {
+        $dailyLimit = $this->usage->dailyLimit($user) ?? (int) config('sermons.limits.daily_processing_per_user');
+
+        if ($startedToday >= $dailyLimit) {
             throw ValidationException::withMessages([
                 'sermon' => 'Your configurable daily sermon-processing limit has been reached. Try again tomorrow.',
             ]);

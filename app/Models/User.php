@@ -113,6 +113,11 @@ class User extends Authenticatable
         return $this->hasMany(AiUsageReservation::class);
     }
 
+    public function aiUsageOverride(): HasOne
+    {
+        return $this->hasOne(AiUsageOverride::class);
+    }
+
     public function sermonCompanions(): HasMany
     {
         return $this->hasMany(SermonCompanion::class);
