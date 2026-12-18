@@ -4,15 +4,19 @@ namespace App\Jobs;
 
 use App\Models\SermonCompanionAttachment;
 use App\SermonCompanionAttachmentProcessor;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
 use UnexpectedValueException;
 
-class ProcessSermonCompanionAttachment implements ShouldQueue
+class ProcessSermonCompanionAttachment implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 
     public int $tries = 3;
+
+    public int $uniqueFor = 3600;
 
     /**
      * Create a new job instance.
@@ -20,6 +24,11 @@ class ProcessSermonCompanionAttachment implements ShouldQueue
     public function __construct(public readonly int $attachmentId)
     {
         //
+    }
+
+    public function uniqueId(): string
+    {
+        return (string) $this->attachmentId;
     }
 
     /**
@@ -37,12 +46,21 @@ class ProcessSermonCompanionAttachment implements ShouldQueue
             $message = $attachment->kind === 'document'
                 ? $exception->getMessage()
                 : 'No speech was detected. Review the recording, then record again in a quieter place.';
-            $attachment->update(['status' => 'failed', 'is_unclear' => $attachment->kind !== 'document', 'processing_error' => $message]);
-            $attachment->companion()->update(['status' => 'failed', 'processing_error' => $message]);
-        } catch (\Throwable $exception) {
-            $attachment->update(['status' => 'failed', 'processing_error' => 'Attachment processing failed. Please retry.']);
-            $attachment->companion()->update(['status' => 'failed', 'processing_error' => 'Attachment processing failed. Please retry.']);
-            throw $exception;
+            $this->markFailed($attachment, $message, $attachment->kind !== 'document');
+        } catch (Throwable) {
+            $this->markFailed($attachment, 'Attachment processing failed. Please retry.');
         }
+    }
+
+    private function markFailed(SermonCompanionAttachment $attachment, string $message, bool $isUnclear = false): void
+    {
+        $freshAttachment = $attachment->fresh();
+
+        if ($freshAttachment === null) {
+            return;
+        }
+
+        $freshAttachment->forceFill(['extracted_text' => null, 'status' => 'failed', 'is_unclear' => $isUnclear, 'processing_error' => $message])->saveQuietly();
+        $freshAttachment->companion()->update(['status' => 'failed', 'processing_error' => $message]);
     }
 }

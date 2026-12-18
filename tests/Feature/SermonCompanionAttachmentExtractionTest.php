@@ -11,6 +11,7 @@ use App\SermonCompanionDocumentExtractor;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 use Tests\TestCase;
 
 class SermonCompanionAttachmentExtractionTest extends TestCase
@@ -97,6 +98,26 @@ class SermonCompanionAttachmentExtractionTest extends TestCase
         $this->assertSame('Faithful PDF notes.', $extractor->extract($pdf, 'notes.pdf'));
     }
 
+    public function test_pdf_document_text_is_normalized_to_valid_utf8_before_persistence(): void
+    {
+        $extractor = new SermonCompanionDocumentExtractor;
+        $pdf = "%PDF-1.4\nstream\nBT (God, what do I do now? \xDE nd) Tj ET\nendstream\n%%EOF";
+
+        $text = $extractor->extract($pdf, 'notes.pdf');
+
+        $this->assertTrue(mb_check_encoding($text, 'UTF-8'));
+        $this->assertStringContainsString('God, what do I do now?', $text);
+    }
+
+    public function test_pdf_tounicode_font_mapping_preserves_ligatures(): void
+    {
+        $extractor = new SermonCompanionDocumentExtractor;
+        $cmap = "beginbfchar\n<0001> <0066>\n<0002> <0069>\nendbfchar";
+        $pdf = "%PDF-1.4\nstream\n{$cmap}\nendstream\nstream\nBT <00010002> Tj ET\nendstream\n%%EOF";
+
+        $this->assertSame('fi', $extractor->extract($pdf, 'notes.pdf'));
+    }
+
     public function test_document_job_persists_extracted_text_for_mobile_review(): void
     {
         Storage::fake('local');
@@ -117,6 +138,22 @@ class SermonCompanionAttachmentExtractionTest extends TestCase
 
         $this->expectExceptionMessage('Document text could not be extracted. Upload a text-based PDF, DOCX, or TXT file.');
         $extractor->extract('%PDF-1.4 without text', 'notes.pdf');
+    }
+
+    public function test_job_marks_processing_failure_without_retaining_extracted_text(): void
+    {
+        Storage::fake('local');
+        $user = User::factory()->create();
+        $companion = $user->sermonCompanions()->create(['title' => 'Failed document', 'status' => 'extracting_notes']);
+        Storage::disk('local')->put('notes.txt', 'private attachment');
+        $attachment = $companion->attachments()->create(['kind' => 'document', 'path' => 'notes.txt', 'original_name' => 'notes.txt', 'mime_type' => 'text/plain', 'size_bytes' => 18, 'status' => 'queued']);
+        $processor = $this->mock(SermonCompanionAttachmentProcessor::class);
+        $processor->shouldReceive('process')->once()->andThrow(new RuntimeException('private extracted content must not be logged'));
+
+        (new ProcessSermonCompanionAttachment($attachment->id))->handle($processor);
+
+        $this->assertDatabaseHas('sermon_companion_attachments', ['id' => $attachment->id, 'status' => 'failed', 'extracted_text' => null, 'processing_error' => 'Attachment processing failed. Please retry.']);
+        $this->assertSame('failed', $companion->refresh()->status);
     }
 
     /** @return array{User, SermonCompanion, SermonCompanionAttachment} */

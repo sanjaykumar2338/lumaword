@@ -57,6 +57,20 @@ class RetrySermonCompanionAttachmentTest extends TestCase
         Queue::assertNotPushed(ProcessSermonCompanionAttachment::class);
     }
 
+    public function test_retry_queues_a_stale_processing_attachment_once(): void
+    {
+        Queue::fake([ProcessSermonCompanionAttachment::class]);
+        $attachment = $this->failedAttachment();
+        SermonCompanionAttachment::query()->whereKey($attachment->id)->update(['status' => 'processing', 'processing_error' => null, 'updated_at' => now()->subMinutes(6)]);
+
+        $this->artisan('app:retry-sermon-companion-attachment', ['attachmentId' => $attachment->id, '--execute' => true])->assertSuccessful();
+        $this->assertSame('queued', $attachment->refresh()->status);
+        Queue::assertPushed(ProcessSermonCompanionAttachment::class, 1);
+
+        $this->artisan('app:retry-sermon-companion-attachment', ['attachmentId' => $attachment->id, '--execute' => true])->assertFailed();
+        Queue::assertPushed(ProcessSermonCompanionAttachment::class, 1);
+    }
+
     private function failedAttachment(): SermonCompanionAttachment
     {
         Storage::fake('local');

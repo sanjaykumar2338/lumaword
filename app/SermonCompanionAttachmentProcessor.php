@@ -20,12 +20,20 @@ class SermonCompanionAttachmentProcessor
             throw new RuntimeException('The private attachment is unavailable.');
         }
 
-        return match ($attachment->kind) {
+        $result = match ($attachment->kind) {
             'image' => $this->extractImageText($attachment),
             'audio' => $this->transcribeAudio($attachment),
             'document' => $this->extractDocumentText($attachment),
             default => throw new RuntimeException('The attachment type is not supported.'),
         };
+
+        $result['extracted_text'] = $this->documentExtractor->normalizeUtf8($result['extracted_text']);
+
+        if ($result['extracted_text'] === '') {
+            throw new UnexpectedValueException('No readable text was extracted from the attachment.');
+        }
+
+        return $result;
     }
 
     /** @return array{extracted_text: string, is_unclear: bool, language: ?string} */
